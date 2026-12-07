@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Authenticator {
 
@@ -155,7 +155,7 @@ namespace Singularity.Apps.Authenticator {
         public ProviderAvatar (int size = 40) {
             this.size = size;
             add_css_class ("auth-avatar");
-            update_property (Gtk.AccessibleProperty.LABEL, "", -1);
+            update_property (Sit.AccessibleProperty.LABEL, "", -1);
         }
 
         public void set_account (string title, Gdk.Texture? icon) {
@@ -190,7 +190,7 @@ namespace Singularity.Apps.Authenticator {
             return rgba;
         }
 
-        protected override void snapshot (Gtk.Snapshot snap) {
+        protected override void snapshot (Sit.Snapshot snap) {
             float s = (float) int.min (get_width (), get_height ());
             float x = (get_width () - s) / 2;
             float y = (get_height () - s) / 2;
