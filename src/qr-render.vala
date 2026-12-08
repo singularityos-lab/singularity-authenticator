@@ -43,7 +43,7 @@ namespace Singularity.Apps.Authenticator {
         public void save_png (QrCode qr, int module, string path) throws Error {
             var s = surface (qr, module);
             var status = s.write_to_png (path);
-            if (status != Cairo.Status.SUCCESS) throw new IOError.FAILED (_("The image could not be saved."));
+            if (status != Cairo.Status.SUCCESS) throw new IOError.FAILED (_("Couldn't save the image."));
         }
     }
 }

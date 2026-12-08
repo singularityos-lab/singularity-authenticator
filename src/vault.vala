@@ -41,10 +41,10 @@ namespace Singularity.Apps.Authenticator {
         }
 
         public uint8[] derive (string password, uint8[] salt, uint64 n, int r, int p) throws VaultError {
-            if (r != 8) throw new VaultError.UNSUPPORTED (_("This backup uses key settings that are not supported."));
+            if (r != 8) throw new VaultError.UNSUPPORTED (_("Unsupported key settings in this backup."));
             if (n < 2 || n > MAX_N || (n & (n - 1)) != 0 || p < 1 || p > 16) throw new VaultError.INVALID (_("The backup has invalid key settings."));
             var key = new uint8[KEY];
-            if (!VaultBridge.scrypt (password.data, salt, n, r, p, key)) throw new VaultError.FAILED (_("The password could not be processed."));
+            if (!VaultBridge.scrypt (password.data, salt, n, r, p, key)) throw new VaultError.FAILED (_("Couldn't process the password."));
             return key;
         }
 
@@ -175,8 +175,8 @@ namespace Singularity.Apps.Authenticator {
                 if (!result.validate ()) throw new VaultError.INVALID (_("The backup is damaged."));
                 return result;
             }
-            if (!any_password) throw new VaultError.UNSUPPORTED (_("This backup can only be opened with a fingerprint on the phone that made it. Export it again from Aegis with a password."));
-            throw new VaultError.WRONG_PASSWORD (_("The password is not correct."));
+            if (!any_password) throw new VaultError.UNSUPPORTED (_("This backup opens only with a fingerprint on its phone. Export it again from Aegis with a password."));
+            throw new VaultError.WRONG_PASSWORD (_("Wrong password."));
         }
     }
 }

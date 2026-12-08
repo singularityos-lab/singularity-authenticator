@@ -128,7 +128,7 @@ namespace Singularity.Apps.Authenticator {
                     data = Uri.unescape_string (pair.substring (eq + 1)) ?? pair.substring (eq + 1);
                 }
             }
-            if (data == null || data.strip () == "") throw new AccountError.INVALID (_("The Google Authenticator export has no accounts in it."));
+            if (data == null || data.strip () == "") throw new AccountError.INVALID (_("No accounts in the Google Authenticator export."));
             string b64 = data.strip ().replace (" ", "+").replace ("-", "+").replace ("_", "/");
             for (int i = 0; i < b64.length; i++) {
                 char c = b64[i];
@@ -222,7 +222,7 @@ namespace Singularity.Apps.Authenticator {
                 throw new AccountError.INVALID (_("The Google Authenticator export is damaged."));
             }
             if (result.batch_size < 1) result.batch_size = 1;
-            if (result.accounts.size == 0 && result.skipped == 0) throw new AccountError.INVALID (_("The Google Authenticator export has no accounts in it."));
+            if (result.accounts.size == 0 && result.skipped == 0) throw new AccountError.INVALID (_("No accounts in the Google Authenticator export."));
             return result;
         }
 

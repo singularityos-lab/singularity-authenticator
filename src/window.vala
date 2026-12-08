@@ -237,7 +237,7 @@ namespace Singularity.Apps.Authenticator {
             var wp = new WelcomePage ();
             wp.app_icon_name = "dev.sinty.authenticator";
             wp.title = _("Authenticator");
-            wp.subtitle = _("Sign-in codes for your accounts, kept safe in the system keyring.");
+            wp.subtitle = _("Two-factor codes, stored in the system keyring.");
             wp.add_action ("avatar-default", _("Add Account"), _("Enter a secret key or paste a setup link"), () => edit_account (null));
             wp.add_action ("folder-download", _("Import"), _("Aegis backups, also encrypted ones, andOTP, Google Authenticator or a list of links"), () => import_file ());
             if (Qr.AVAILABLE) wp.add_action ("image-x-generic", _("Scan a QR Code"), _("Read a QR code from a screenshot or picture"), () => import_qr ());
@@ -273,7 +273,7 @@ namespace Singularity.Apps.Authenticator {
             no_results = new StatusPage ();
             no_results.icon_name = "system-search";
             no_results.title = _("No Accounts Found");
-            no_results.description = _("Try a different provider, account name or tag.");
+            no_results.description = _("Search by provider, account name or tag.");
             var clear = new Button.with_label (_("Clear Search"));
             clear.add_css_class ("pill");
             clear.add_css_class ("suggested-action");
@@ -310,7 +310,7 @@ namespace Singularity.Apps.Authenticator {
             group.add_row (unlock_entry);
             unlock_password_box.append (group);
             box.append (unlock_password_box);
-            unlock_error = new Label (_("The password is not correct"));
+            unlock_error = new Label (_("Wrong password"));
             unlock_error.add_css_class ("error");
             unlock_error.visible = false;
             box.append (unlock_error);
@@ -479,8 +479,8 @@ namespace Singularity.Apps.Authenticator {
             bool is_locked = e is KeyringError.LOCKED;
             error_page.title = is_locked ? _("The Keyring Is Locked") : _("The Keyring Is Not Available");
             error_page.description = is_locked
-                ? _("Unlock the keyring to see your codes. Your accounts are only kept there.")
-                : _("Authenticator keeps secret keys only in the system keyring. Start the keyring service and try again.\n\n%s").printf (e.message);
+                ? _("Unlock the keyring to show your codes.")
+                : _("Secret keys live in the system keyring. Start the keyring service and try again.\n\n%s").printf (e.message);
             show_page ("error");
         }
 
@@ -654,7 +654,7 @@ namespace Singularity.Apps.Authenticator {
 
         private void confirm_remove_tag (string tag) {
             var dlg = new ConfirmDialog ((Gtk.Application) application, _("Remove the Tag %s?").printf (tag), null,
-                _("The tag is taken off every account. The accounts themselves stay."), _("Remove"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
+                _("Removes the tag from every account. Accounts stay."), _("Remove"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = this;
             dlg.modal = true;
             dlg.response.connect ((r) => {
@@ -798,7 +798,7 @@ namespace Singularity.Apps.Authenticator {
 
         private void confirm_delete (Account a) {
             var dlg = new ConfirmDialog ((Gtk.Application) application, _("Delete %s?").printf (a.title ()), "user-trash-symbolic",
-                _("The secret key is removed from the keyring. Make sure you can still sign in to this account, for example with another device or recovery codes."),
+                _("Deletes the secret key from the keyring. Keep another device or recovery codes for this account."),
                 _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = this;
             dlg.modal = true;
@@ -971,7 +971,7 @@ namespace Singularity.Apps.Authenticator {
                         store.put.end (res);
                         show_toast (is_new ? _("Account added") : _("Account saved"));
                     } catch (Error e) {
-                        show_message (_("Could Not Save the Account"), e.message);
+                        show_message (_("Can't Save the Account"), e.message);
                     }
                 });
             });
@@ -1074,7 +1074,7 @@ namespace Singularity.Apps.Authenticator {
                     confirm_import (result, file.get_basename () ?? "");
                 } catch (Error e) {
                     if (e is IOError.CANCELLED || e is Gtk.DialogError.DISMISSED || e is Gtk.DialogError.CANCELLED) return;
-                    show_message (_("Could Not Read the Image"), e.message);
+                    show_message (_("Can't Read the Image"), e.message);
                 }
             });
         }
@@ -1093,7 +1093,7 @@ namespace Singularity.Apps.Authenticator {
                 return;
             }
             var sb = new StringBuilder ();
-            sb.append (ngettext ("%d account from %s will be added.", "%d accounts from %s will be added.", fresh.size).printf (fresh.size, filename));
+            sb.append (ngettext ("%d account from %s will be added.", "Adds %d accounts from %s.", fresh.size).printf (fresh.size, filename));
             if (duplicates > 0) sb.append (" " + ngettext ("%d is already here and is skipped.", "%d are already here and are skipped.", duplicates).printf (duplicates));
             if (result.skipped > 0) sb.append (" " + ngettext ("%d entry could not be read.", "%d entries could not be read.", result.skipped).printf (result.skipped));
             var batch = result as MigrationResult;
@@ -1149,7 +1149,7 @@ namespace Singularity.Apps.Authenticator {
             format.selected.connect ((kind) => {
                 about.label = kind == "encrypted"
                     ? _("All your accounts in one file locked with a password you choose. Authenticator and Aegis can restore it.")
-                    : _("The file will contain all your secret keys without encryption. Anyone who reads it can create your codes. Keep it safe and delete it when you no longer need it.");
+                    : _("The file stores every secret key unencrypted. Anyone who reads it can generate your codes.");
             });
             format.set_active ("encrypted");
             about.label = _("All your accounts in one file locked with a password you choose. Authenticator and Aegis can restore it.");
@@ -1168,7 +1168,7 @@ namespace Singularity.Apps.Authenticator {
                 return;
             }
             var dlg = new ConfirmDialog ((Gtk.Application) application, _("Back Up with a Password"), "dialog-password",
-                _("Choose a password for the backup. You need it to restore the accounts, and it cannot be recovered."),
+                _("Required to restore the backup. It cannot be recovered."),
                 _("Save Backup…"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = this;
             dlg.modal = true;
@@ -1226,7 +1226,7 @@ namespace Singularity.Apps.Authenticator {
                         stream.close (null);
                         show_toast (ngettext ("%d account backed up", "%d accounts backed up", accounts.size).printf (accounts.size));
                     } catch (Error e) {
-                        show_message (_("Could Not Save the Backup"), e.message);
+                        show_message (_("Can't Save the Backup"), e.message);
                     }
                 });
             });
@@ -1312,7 +1312,7 @@ namespace Singularity.Apps.Authenticator {
                 } catch (VaultError.WRONG_PASSWORD e) {
                     ask_backup_password (text, filename, e.message);
                 } catch (Error e) {
-                    show_message (_("Could Not Open the Backup"), e.message);
+                    show_message (_("Can't Open the Backup"), e.message);
                 }
             });
         }
@@ -1322,7 +1322,7 @@ namespace Singularity.Apps.Authenticator {
             try {
                 qr = QrCode.encode_text (a.to_uri (), EcLevel.MEDIUM);
             } catch (EncodeError e) {
-                show_message (_("Could Not Make the QR Code"), _("The account details are too long for a QR code."));
+                show_message (_("Can't Make the QR Code"), _("The account details are too long for a QR code."));
                 return;
             }
             var dlg = new AppDialog ((Gtk.Application) application, true);
@@ -1340,7 +1340,7 @@ namespace Singularity.Apps.Authenticator {
             warn_icon.pixel_size = 32;
             warn_icon.valign = Align.CENTER;
             warn.append (warn_icon);
-            var warn_label = new Label (_("Anyone who sees this code can copy the account and create its sign-in codes. Show it only to your own phone."));
+            var warn_label = new Label (_("Anyone who sees this code can copy the account and generate its codes."));
             warn_label.wrap = true;
             warn_label.max_width_chars = 38;
             warn_label.xalign = 0;
@@ -1487,7 +1487,7 @@ namespace Singularity.Apps.Authenticator {
                         unlock_entry.text = "";
                         load_secrets.begin ();
                     } else {
-                        unlock_error.label = _("The password is not correct");
+                        unlock_error.label = _("Wrong password");
                         unlock_error.visible = true;
                         unlock_entry.grab_focus ();
                     }
@@ -1534,7 +1534,7 @@ namespace Singularity.Apps.Authenticator {
 
         private void ask_new_password (Gtk.Window parent, owned Validator done, owned Validator cancelled) {
             var dlg = new ConfirmDialog ((Gtk.Application) application, _("Set a Password"), "dialog-password",
-                _("You will need it every time you open Authenticator. It cannot be recovered, but your accounts stay in the keyring."),
+                _("Required at every start of Authenticator. It cannot be recovered; accounts stay in the keyring."),
                 _("Set Password"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = parent;
             dlg.modal = true;
@@ -1579,7 +1579,7 @@ namespace Singularity.Apps.Authenticator {
                             Keyring.store_lock.end (res2);
                             done ();
                         } catch (Error e) {
-                            show_message (_("Could Not Set the Password"), e.message);
+                            show_message (_("Can't Set the Password"), e.message);
                             cancelled ();
                         }
                     });
