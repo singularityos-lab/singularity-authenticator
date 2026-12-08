@@ -57,7 +57,7 @@ namespace Singularity.Apps.Authenticator {
         }
 
         public string? validate () {
-            if (Base32.decode (secret) == null) return _("The secret key is not valid. It uses the letters A to Z and the digits 2 to 7.");
+            if (Base32.decode (secret) == null) return _("Invalid secret key. Use the letters A to Z and the digits 2 to 7.");
             if (kind != Kind.STEAM && (digits < 6 || digits > 8)) return _("Codes must have 6, 7 or 8 digits.");
             if (kind == Kind.TOTP && (period < 1 || period > 3600)) return _("The period must be between 1 second and 1 hour.");
             return null;
@@ -186,7 +186,7 @@ namespace Singularity.Apps.Authenticator {
             if (sep <= 0) throw new AccountError.INVALID (_("This is not an otpauth:// link."));
             string scheme = uri.substring (0, sep).down ();
             if (scheme == "otpauth-migration") {
-                throw new AccountError.UNSUPPORTED (_("This link holds accounts exported from Google Authenticator. Import it to add all of them."));
+                throw new AccountError.UNSUPPORTED (_("Google Authenticator export. Import it to add every account."));
             }
             if (scheme != "otpauth") throw new AccountError.INVALID (_("This is not an otpauth:// link."));
             string rest = uri.substring (sep + 3);
@@ -241,17 +241,17 @@ namespace Singularity.Apps.Authenticator {
                         break;
                     case "digits":
                         int64 d;
-                        if (!int64.try_parse (raw, out d)) throw new AccountError.INVALID (_("The number of digits is not valid."));
+                        if (!int64.try_parse (raw, out d)) throw new AccountError.INVALID (_("Invalid number of digits."));
                         a.digits = (int) d.clamp (0, 100);
                         break;
                     case "period":
                         int64 p;
-                        if (!int64.try_parse (raw, out p) || p <= 0 || p > 3600) throw new AccountError.INVALID (_("The period is not valid."));
+                        if (!int64.try_parse (raw, out p) || p <= 0 || p > 3600) throw new AccountError.INVALID (_("Invalid period."));
                         a.period = (int) p;
                         break;
                     case "counter":
                         uint64 c = 0;
-                        if (raw == "" || !all_digits (raw) || !uint64.try_parse (raw, out c)) throw new AccountError.INVALID (_("The counter is not valid."));
+                        if (raw == "" || !all_digits (raw) || !uint64.try_parse (raw, out c)) throw new AccountError.INVALID (_("Invalid counter."));
                         a.counter = c;
                         have_counter = true;
                         break;
@@ -263,7 +263,7 @@ namespace Singularity.Apps.Authenticator {
                 }
             }
             if (secret == null || Base32.clean (secret) == "") throw new AccountError.INVALID (_("The link has no secret key."));
-            if (Base32.decode (secret) == null) throw new AccountError.INVALID (_("The secret key in the link is not valid."));
+            if (Base32.decode (secret) == null) throw new AccountError.INVALID (_("Invalid secret key in the link."));
             a.secret = Base32.clean (secret);
             a.issuer = issuer != null && issuer != "" ? issuer : label_issuer;
             if (a.kind == Kind.HOTP && !have_counter) a.counter = 0;
@@ -508,7 +508,7 @@ namespace Singularity.Apps.Authenticator {
                 }
             }
             if (!any) throw new AccountError.INVALID (_("The file has no accounts."));
-            if (result.accounts.size == 0) throw new AccountError.INVALID (_("No valid otpauth:// links were found in the file."));
+            if (result.accounts.size == 0) throw new AccountError.INVALID (_("No valid otpauth:// links in the file."));
             return result;
         }
 

@@ -110,7 +110,7 @@ namespace Singularity.Apps.Authenticator {
             string label = a.subtitle () != "" ? _("Authenticator: %s (%s)").printf (a.title (), a.subtitle ()) : _("Authenticator: %s").printf (a.title ());
             try {
                 bool ok = yield Secret.password_store (account_schema (), Secret.COLLECTION_DEFAULT, label, Base32.clean (a.secret), null, "account", a.id);
-                if (!ok) throw new KeyringError.FAILED (_("The keyring refused to store the secret."));
+                if (!ok) throw new KeyringError.FAILED (_("The keyring rejected the secret."));
             } catch (Error e) {
                 throw wrap (e);
             }
