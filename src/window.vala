@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Authenticator {
@@ -65,7 +65,7 @@ namespace Singularity.Apps.Authenticator {
                 box.append (ring);
             }
             child = box;
-            update_property (Gtk.AccessibleProperty.LABEL, sub != "" ? "%s, %s".printf (a.title (), sub) : a.title (), -1);
+            update_property (Sit.AccessibleProperty.LABEL, sub != "" ? "%s, %s".printf (a.title (), sub) : a.title (), -1);
         }
 
         public void set_icon (Gdk.Texture? icon) {
@@ -137,7 +137,7 @@ namespace Singularity.Apps.Authenticator {
         private string? tag_filter;
         private ChipBar tag_bar;
         private string[] shown_tags = {};
-        private Gee.ArrayList<Gtk.Window> secret_windows = new Gee.ArrayList<Gtk.Window> ();
+        private Gee.ArrayList<Sit.Window> secret_windows = new Gee.ArrayList<Sit.Window> ();
         private bool locked;
         private bool loaded;
         private LockMode applied_mode;
@@ -623,7 +623,7 @@ namespace Singularity.Apps.Authenticator {
         }
 
         private void rename_tag (string tag) {
-            var dlg = new ConfirmDialog ((Gtk.Application) application, _("Rename Tag"), null, null, _("Rename"), ConfirmDialog.ActionStyle.SUGGESTED);
+            var dlg = new ConfirmDialog ((Sit.Application) application, _("Rename Tag"), null, null, _("Rename"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = this;
             dlg.modal = true;
             var group = new PreferencesGroup ();
@@ -653,7 +653,7 @@ namespace Singularity.Apps.Authenticator {
         }
 
         private void confirm_remove_tag (string tag) {
-            var dlg = new ConfirmDialog ((Gtk.Application) application, _("Remove the Tag %s?").printf (tag), null,
+            var dlg = new ConfirmDialog ((Sit.Application) application, _("Remove the Tag %s?").printf (tag), null,
                 _("Removes the tag from every account. Accounts stay."), _("Remove"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = this;
             dlg.modal = true;
@@ -797,7 +797,7 @@ namespace Singularity.Apps.Authenticator {
         }
 
         private void confirm_delete (Account a) {
-            var dlg = new ConfirmDialog ((Gtk.Application) application, _("Delete %s?").printf (a.title ()), "user-trash-symbolic",
+            var dlg = new ConfirmDialog ((Sit.Application) application, _("Delete %s?").printf (a.title ()), "user-trash-symbolic",
                 _("Deletes the secret key from the keyring. Keep another device or recovery codes for this account."),
                 _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = this;
@@ -813,7 +813,7 @@ namespace Singularity.Apps.Authenticator {
         public void edit_account (Account? existing, Account? prefill = null) {
             bool is_new = existing == null;
             var a = is_new ? (prefill != null ? prefill.copy () : new Account ()) : existing.copy ();
-            var dlg = new ConfirmDialog ((Gtk.Application) application, is_new ? _("Add Account") : _("Edit Account"), null, null,
+            var dlg = new ConfirmDialog ((Sit.Application) application, is_new ? _("Add Account") : _("Edit Account"), null, null,
                 is_new ? _("Add") : _("Save"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = this;
             dlg.modal = true;
@@ -981,7 +981,7 @@ namespace Singularity.Apps.Authenticator {
         }
 
         private void show_message (string title, string text) {
-            var dlg = new ConfirmDialog.message ((Gtk.Application) application, title, "dialog-error", text);
+            var dlg = new ConfirmDialog.message ((Sit.Application) application, title, "dialog-error", text);
             dlg.transient_for = this;
             dlg.modal = true;
             dlg.present ();
@@ -1018,7 +1018,7 @@ namespace Singularity.Apps.Authenticator {
                     }
                     confirm_import (result, filename);
                 } catch (Error e) {
-                    if (e is IOError.CANCELLED || e is Gtk.DialogError.DISMISSED || e is Gtk.DialogError.CANCELLED) return;
+                    if (e is IOError.CANCELLED || e is Sit.DialogError.DISMISSED || e is Sit.DialogError.CANCELLED) return;
                     show_message (_("Could Not Import"), e.message);
                 }
             });
@@ -1073,7 +1073,7 @@ namespace Singularity.Apps.Authenticator {
                     }
                     confirm_import (result, file.get_basename () ?? "");
                 } catch (Error e) {
-                    if (e is IOError.CANCELLED || e is Gtk.DialogError.DISMISSED || e is Gtk.DialogError.CANCELLED) return;
+                    if (e is IOError.CANCELLED || e is Sit.DialogError.DISMISSED || e is Sit.DialogError.CANCELLED) return;
                     show_message (_("Can't Read the Image"), e.message);
                 }
             });
@@ -1099,7 +1099,7 @@ namespace Singularity.Apps.Authenticator {
             var batch = result as MigrationResult;
             if (result.note == "" && batch != null && batch.batch_size > 1) result.note = _("This is code %d of %d from Google Authenticator. Scan the other codes too to add every account.").printf (batch.batch_index + 1, batch.batch_size);
             if (result.note != "") sb.append ("\n\n" + result.note);
-            var dlg = new ConfirmDialog ((Gtk.Application) application, ngettext ("Import %d Account?", "Import %d Accounts?", fresh.size).printf (fresh.size),
+            var dlg = new ConfirmDialog ((Sit.Application) application, ngettext ("Import %d Account?", "Import %d Accounts?", fresh.size).printf (fresh.size),
                 "dev.sinty.authenticator", sb.str, _("Import"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = this;
             dlg.modal = true;
@@ -1131,7 +1131,7 @@ namespace Singularity.Apps.Authenticator {
                 show_toast (_("There are no accounts to export"));
                 return;
             }
-            var dlg = new ConfirmDialog ((Gtk.Application) application, _("Export Accounts"), "dialog-warning", null,
+            var dlg = new ConfirmDialog ((Sit.Application) application, _("Export Accounts"), "dialog-warning", null,
                 _("Export…"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = this;
             dlg.modal = true;
@@ -1167,7 +1167,7 @@ namespace Singularity.Apps.Authenticator {
                 show_toast (_("There are no accounts to back up"));
                 return;
             }
-            var dlg = new ConfirmDialog ((Gtk.Application) application, _("Back Up with a Password"), "dialog-password",
+            var dlg = new ConfirmDialog ((Sit.Application) application, _("Back Up with a Password"), "dialog-password",
                 _("Required to restore the backup. It cannot be recovered."),
                 _("Save Backup…"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = this;
@@ -1271,7 +1271,7 @@ namespace Singularity.Apps.Authenticator {
         }
 
         private void ask_backup_password (string text, string filename, string? problem) {
-            var dlg = new ConfirmDialog ((Gtk.Application) application, _("Encrypted Backup"), "dialog-password",
+            var dlg = new ConfirmDialog ((Sit.Application) application, _("Encrypted Backup"), "dialog-password",
                 _("Enter the password of %s.").printf (filename), _("Open"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = this;
             dlg.modal = true;
@@ -1325,7 +1325,7 @@ namespace Singularity.Apps.Authenticator {
                 show_message (_("Can't Make the QR Code"), _("The account details are too long for a QR code."));
                 return;
             }
-            var dlg = new AppDialog ((Gtk.Application) application, true);
+            var dlg = new AppDialog ((Sit.Application) application, true);
             dlg.set_title (_("Scan with Your Phone"));
             dlg.transient_for = this;
             dlg.set_default_size (420, 0);
@@ -1353,7 +1353,7 @@ namespace Singularity.Apps.Authenticator {
             picture.halign = Align.CENTER;
             picture.overflow = Overflow.HIDDEN;
             picture.add_css_class ("card");
-            picture.update_property (Gtk.AccessibleProperty.LABEL, _("QR code for %s").printf (a.title ()), -1);
+            picture.update_property (Sit.AccessibleProperty.LABEL, _("QR code for %s").printf (a.title ()), -1);
             box.append (picture);
             var title = new Label (a.title ());
             title.add_css_class ("title-3");
@@ -1407,7 +1407,7 @@ namespace Singularity.Apps.Authenticator {
                     stream.close (null);
                     show_toast (_("Accounts exported"));
                 } catch (Error e) {
-                    if (e is IOError.CANCELLED || e is Gtk.DialogError.DISMISSED || e is Gtk.DialogError.CANCELLED) return;
+                    if (e is IOError.CANCELLED || e is Sit.DialogError.DISMISSED || e is Sit.DialogError.CANCELLED) return;
                     show_message (_("Could Not Export"), e.message);
                 }
             });
@@ -1532,8 +1532,8 @@ namespace Singularity.Apps.Authenticator {
             });
         }
 
-        private void ask_new_password (Gtk.Window parent, owned Validator done, owned Validator cancelled) {
-            var dlg = new ConfirmDialog ((Gtk.Application) application, _("Set a Password"), "dialog-password",
+        private void ask_new_password (Sit.Window parent, owned Validator done, owned Validator cancelled) {
+            var dlg = new ConfirmDialog ((Sit.Application) application, _("Set a Password"), "dialog-password",
                 _("Required at every start of Authenticator. It cannot be recovered; accounts stay in the keyring."),
                 _("Set Password"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = parent;
