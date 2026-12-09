@@ -45,17 +45,17 @@ namespace Singularity.Apps.Authenticator {
     }
 
     public class IconCache : Object {
-        private Gee.HashMap<string, Gdk.Texture?> memory = new Gee.HashMap<string, Gdk.Texture?> ();
+        private Gee.HashMap<string, Sit.Texture?> memory = new Gee.HashMap<string, Sit.Texture?> ();
         private Gee.HashSet<string> pending = new Gee.HashSet<string> ();
         private Soup.Session? session;
         public signal void updated (string domain);
 
         private static string dir () {
-            return Path.build_filename (Environment.get_user_cache_dir (), "singularity-authenticator", "icons");
+            return GLib.Path.build_filename (Environment.get_user_cache_dir (), "singularity-authenticator", "icons");
         }
 
         private static string file_for (string domain) {
-            return Path.build_filename (dir (), domain + ".png");
+            return GLib.Path.build_filename (dir (), domain + ".png");
         }
 
         public static string? cached_path (string domain) {
@@ -64,15 +64,15 @@ namespace Singularity.Apps.Authenticator {
         }
 
         private static string miss_for (string domain) {
-            return Path.build_filename (dir (), domain + ".none");
+            return GLib.Path.build_filename (dir (), domain + ".none");
         }
 
-        public Gdk.Texture? get_icon (string domain, bool fetch) {
+        public Sit.Texture? get_icon (string domain, bool fetch) {
             if (memory.has_key (domain)) return memory[domain];
             string f = file_for (domain);
             if (FileUtils.test (f, FileTest.EXISTS)) {
                 try {
-                    var t = Gdk.Texture.from_filename (f);
+                    var t = Sit.Texture.from_filename (f);
                     memory[domain] = t;
                     return t;
                 } catch (Error e) {
@@ -87,7 +87,7 @@ namespace Singularity.Apps.Authenticator {
             try {
                 var d = Dir.open (dir ());
                 string? name;
-                while ((name = d.read_name ()) != null) FileUtils.remove (Path.build_filename (dir (), name));
+                while ((name = d.read_name ()) != null) FileUtils.remove (GLib.Path.build_filename (dir (), name));
             } catch (Error e) {
             }
         }
@@ -103,7 +103,7 @@ namespace Singularity.Apps.Authenticator {
             }
         }
 
-        private async Gdk.Texture? try_url (string url) {
+        private async Sit.Texture? try_url (string url) {
             if (session == null) {
                 session = new Soup.Session ();
                 session.timeout = 10;
@@ -120,7 +120,7 @@ namespace Singularity.Apps.Authenticator {
                 var pix = loader.get_pixbuf ();
                 if (pix == null || pix.width < 16) return null;
                 if (pix.width > 128 || pix.height > 128) pix = pix.scale_simple (128, 128, Gdk.InterpType.BILINEAR);
-                return Gdk.Texture.for_pixbuf (pix);
+                return Singularity.Imaging.texture_from_pixbuf (pix);
             } catch (Error e) {
                 return null;
             }
@@ -129,7 +129,7 @@ namespace Singularity.Apps.Authenticator {
         private async void download (string domain) {
             if (pending.contains (domain) || recently_missed (domain)) return;
             pending.add (domain);
-            Gdk.Texture? tex = yield try_url ("https://%s/apple-touch-icon.png".printf (domain));
+            Sit.Texture? tex = yield try_url ("https://%s/apple-touch-icon.png".printf (domain));
             if (tex == null) tex = yield try_url ("https://%s/favicon.ico".printf (domain));
             pending.remove (domain);
             DirUtils.create_with_parents (dir (), 0700);
@@ -150,7 +150,7 @@ namespace Singularity.Apps.Authenticator {
         private int size;
         private string letter = "?";
         private uint hue_value;
-        private Gdk.Texture? texture;
+        private Sit.Texture? texture;
 
         public ProviderAvatar (int size = 40) {
             this.size = size;
@@ -158,7 +158,7 @@ namespace Singularity.Apps.Authenticator {
             update_property (Sit.AccessibleProperty.LABEL, "", -1);
         }
 
-        public void set_account (string title, Gdk.Texture? icon) {
+        public void set_account (string title, Sit.Texture? icon) {
             letter = Provider.initial (title);
             hue_value = Provider.hue (title);
             texture = icon;
@@ -170,7 +170,7 @@ namespace Singularity.Apps.Authenticator {
             minimum_baseline = natural_baseline = -1;
         }
 
-        private static Gdk.RGBA hsl (double h, double s, double l) {
+        private static Sit.RGBA hsl (double h, double s, double l) {
             double c = (1 - Math.fabs (2 * l - 1)) * s;
             double hp = h / 60.0;
             double x = c * (1 - Math.fabs (Math.fmod (hp, 2) - 1));
@@ -182,7 +182,7 @@ namespace Singularity.Apps.Authenticator {
             else if (hp < 5) { r = x; b = c; }
             else { r = c; b = x; }
             double m = l - c / 2;
-            var rgba = Gdk.RGBA ();
+            var rgba = Sit.RGBA ();
             rgba.red = (float) (r + m);
             rgba.green = (float) (g + m);
             rgba.blue = (float) (b + m);
@@ -195,19 +195,19 @@ namespace Singularity.Apps.Authenticator {
             float x = (get_width () - s) / 2;
             float y = (get_height () - s) / 2;
             var rect = Graphene.Rect ().init (x, y, s, s);
-            var clip = Gsk.RoundedRect ();
+            var clip = Sit.RoundedRect ();
             clip.init_from_rect (rect, s * 0.28f);
             snap.push_rounded_clip (clip);
             if (texture != null) {
-                var white = Gdk.RGBA ();
+                var white = Sit.RGBA ();
                 white.parse ("#ffffff");
                 snap.append_color (white, rect);
                 float pad = s * 0.14f;
-                snap.append_scaled_texture (texture, Gsk.ScalingFilter.TRILINEAR, Graphene.Rect ().init (x + pad, y + pad, s - 2 * pad, s - 2 * pad));
+                snap.append_scaled_texture (texture, Sit.ScalingFilter.TRILINEAR, Graphene.Rect ().init (x + pad, y + pad, s - 2 * pad, s - 2 * pad));
             } else {
                 var top = hsl (hue_value, 0.62, 0.58);
                 var bottom = hsl ((hue_value + 20) % 360, 0.66, 0.44);
-                Gsk.ColorStop[] stops = { { 0f, top }, { 1f, bottom } };
+                Sit.ColorStop[] stops = { { 0f, top }, { 1f, bottom } };
                 snap.append_linear_gradient (rect, Graphene.Point ().init (x, y), Graphene.Point ().init (x, y + s), stops);
                 var layout = create_pango_layout (letter);
                 var font = new Pango.FontDescription ();
@@ -218,7 +218,7 @@ namespace Singularity.Apps.Authenticator {
                 layout.get_pixel_size (out lw, out lh);
                 snap.save ();
                 snap.translate (Graphene.Point ().init (x + (s - lw) / 2, y + (s - lh) / 2));
-                var white = Gdk.RGBA ();
+                var white = Sit.RGBA ();
                 white.parse ("#ffffff");
                 snap.append_layout (layout, white);
                 snap.restore ();

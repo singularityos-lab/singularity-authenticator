@@ -13,7 +13,7 @@ namespace Singularity.Apps.Authenticator {
         private uint64 shown_counter = uint64.MAX;
         public signal void next_requested ();
 
-        public AccountRow (Account a, Gdk.Texture? icon) {
+        public AccountRow (Account a, Sit.Texture? icon) {
             account = a;
             add_css_class ("auth-row");
             var box = new Box (Orientation.HORIZONTAL, 14);
@@ -68,7 +68,7 @@ namespace Singularity.Apps.Authenticator {
             update_property (Sit.AccessibleProperty.LABEL, sub != "" ? "%s, %s".printf (a.title (), sub) : a.title (), -1);
         }
 
-        public void set_icon (Gdk.Texture? icon) {
+        public void set_icon (Sit.Texture? icon) {
             avatar.set_account (account.title (), icon);
         }
 
@@ -506,11 +506,11 @@ namespace Singularity.Apps.Authenticator {
             rows.clear ();
             foreach (var a in store.sorted ()) {
                 string? domain = Provider.domain_for (a.issuer);
-                Gdk.Texture? tex = domain != null ? icons.get_icon (domain, config.favicons) : null;
+                Sit.Texture? tex = domain != null ? icons.get_icon (domain, config.favicons) : null;
                 var row = new AccountRow (a, tex);
                 row.next_requested.connect (() => next_code (row));
                 var click = new GestureClick ();
-                click.button = Gdk.BUTTON_SECONDARY;
+                click.button = Sit.BUTTON_SECONDARY;
                 click.pressed.connect ((n, x, y) => row_menu (row, x, y));
                 row.add_controller (click);
                 var press = new GestureLongPress ();
@@ -518,11 +518,11 @@ namespace Singularity.Apps.Authenticator {
                 row.add_controller (press);
                 var keys = new EventControllerKey ();
                 keys.key_pressed.connect ((val, code, state) => {
-                    if (val == Gdk.Key.Menu || (val == Gdk.Key.F10 && (state & Gdk.ModifierType.SHIFT_MASK) != 0)) {
+                    if (val == Sit.Key.Menu || (val == Sit.Key.F10 && (state & Sit.ModifierType.SHIFT_MASK) != 0)) {
                         row_menu (row, row.get_width () / 2, row.get_height () / 2);
                         return true;
                     }
-                    if (val == Gdk.Key.Delete) {
+                    if (val == Sit.Key.Delete) {
                         confirm_delete (row.account);
                         return true;
                     }
@@ -693,10 +693,10 @@ namespace Singularity.Apps.Authenticator {
             });
         }
 
-        public static void set_secret (Gdk.Clipboard clipboard, string text) {
-            clipboard.set_content (new Gdk.ContentProvider.union ({
-                new Gdk.ContentProvider.for_value (text),
-                new Gdk.ContentProvider.for_bytes ("x-kde-passwordManagerHint", new Bytes ("secret".data))
+        public static void set_secret (Sit.Clipboard clipboard, string text) {
+            clipboard.set_content (new Sit.ContentProvider.union ({
+                new Sit.ContentProvider.for_value (text),
+                new Sit.ContentProvider.for_bytes ("x-kde-passwordManagerHint", new Bytes ("secret".data))
             }));
         }
 
@@ -1031,7 +1031,7 @@ namespace Singularity.Apps.Authenticator {
             var filters = new GLib.ListStore (typeof (FileFilter));
             var images = new FileFilter ();
             images.name = _("Images");
-            images.add_pixbuf_formats ();
+            images.add_image_formats ();
             filters.append (images);
             dialog.filters = filters;
             dialog.open.begin (this, null, (o, res) => {
@@ -1384,12 +1384,12 @@ namespace Singularity.Apps.Authenticator {
             done.grab_focus ();
         }
 
-        private static Gdk.Texture texture_from_surface (Cairo.ImageSurface surface) {
+        private static Sit.Texture texture_from_surface (Cairo.ImageSurface surface) {
             int w = surface.get_width (), h = surface.get_height (), stride = surface.get_stride ();
             unowned uint8[] data = surface.get_data ();
             data.length = stride * h;
             var bytes = new Bytes (data);
-            return new Gdk.MemoryTexture (w, h, Gdk.MemoryFormat.B8G8R8X8, bytes, stride);
+            return new Sit.MemoryTexture (w, h, Sit.MemoryFormat.B8G8R8X8, bytes, stride);
         }
 
         private void save_export (string kind) {
