@@ -8,10 +8,11 @@ Authenticator for the [Singularity Desktop Environment](https://github.com/singu
 
 ## Requirements
 
-- [Meson](https://mesonbuild.com/) ≥ 1.0
-- [Vala](https://vala.dev/) compiler
-- GTK4, libgee-0.8, json-glib-1.0, libsoup-3.0, libsecret-1, gdk-pixbuf-2.0, libgcrypt, cairo
-- [libsingularity](https://github.com/singularityos-lab/libsingularity)
+- [Meson](https://mesonbuild.com/) ≥ 0.59
+- [Foundation](https://github.com/foundation-lang) SDK
+- [sit](https://github.com/singularityos-lab/sit) and [libsinty](https://github.com/singularityos-lab/libsinty), found in `../libsinty-own`
+- libgcrypt
+- [ZBar](https://github.com/mchehab/zbar), optional, loaded when the program starts to read QR codes
 
 ## Build & Install
 
@@ -21,9 +22,12 @@ meson compile -C build
 meson install -C build
 ```
 
+`-Dfoundation_binary=PATH` installs a program that is already built.
+`-Dlegacy_vala=true` builds the Vala sources kept in `legacy`.
+
 ## Third-party code
 
-- `third_party/zbar/zbar.h`: the public header of the [ZBar](https://github.com/mchehab/zbar) bar code reader, GNU LGPL 2.1 or later, used to call the system library.
+- `legacy/third_party/zbar/zbar.h`: the public header of the [ZBar](https://github.com/mchehab/zbar) bar code reader, GNU LGPL 2.1 or later, used to call the system library.
 
 ## License
 

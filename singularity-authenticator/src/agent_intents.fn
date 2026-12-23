@@ -1,129 +1,140 @@
 package main
 
+import sinty
 import sinty.cells
-import sinty.jsondoc
-import sinty.platform
-import sinty.values
+import sinty.fibers
+import sinty.json as json
+import sit.gio as gio
+import std.json as tree
+import std.text as strings
 
-struct authenticatorIntentsData {
-    made bool
+struct intentProblem {
+    failure sinty.IntentFailure
+    message String
 }
 
-struct AuthenticatorIntents implements cells.Handle<AuthenticatorIntents> {
-    cell cells.Cell<authenticatorIntentsData>
+fn argument(&arguments tree.Object, key String) String { gio.StrStrip(sinty.AgentText(&arguments, key)) }
 
-    fn Clone(self) AuthenticatorIntents { AuthenticatorIntents { cell = self.cell.Clone() } }
+fn invalid(message String) intentProblem { intentProblem { failure = .InvalidArgument message = strings.Copy(message) } }
 
-    fn Same(self, other AuthenticatorIntents) bool { self.cell.Same(other.cell) }
+fn sameName(value String, wanted String) bool { gio.Utf8Casefold(value) == wanted }
 
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-}
-
-fn NoAuthenticatorIntents() AuthenticatorIntents { AuthenticatorIntents { cell = cells.NullCell<authenticatorIntentsData>() } }
-
-fn authenticatorIntentsFields() authenticatorIntentsData {
-
-    authenticatorIntentsData {
-        made = true
+/// Finds the account an intent names, by id or by a name only one account has.
+fn FindNamed(accounts cells.List<Account>, id String) Result<Account, intentProblem> {
+    if id == "" return .Err(invalid("give the account id or name from authenticator_accounts"))
+    for account in accounts.Items() {
+        if strings.Equal(account.IdValue(), id) return .Ok(account.Clone())
     }
-}
-
-fn freshAuthenticatorIntents() AuthenticatorIntents {
-
-    AuthenticatorIntents { cell = cells.NewCell(authenticatorIntentsFields()) }
-}
-
-fn NewAuthenticatorIntents() AuthenticatorIntents {
-    const made = freshAuthenticatorIntents()
-    made
-}
-
-fn AuthenticatorIntentsText(args jsondoc.Object, key String) String {
-    return cells.Strip(args.GetStringMember(key)) if args.HasMember(key) else ""
-}
-
-fn AuthenticatorIntentsFind(app AuthenticatorApp, id String) Result<Account, values.Fault> {
-    if id == "" {
-        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "give the account id or name from authenticator_accounts"))
+    const wanted = gio.Utf8Casefold(id)
+    var found = NoAccount()
+    for account in accounts.Items() {
+        if !sameName(account.Title(), wanted) && !sameName(account.Issuer(), wanted) && !sameName(account.Name(), wanted) { continue }
+        if !found.IsNull() return .Err(invalid("more than one account matches " + id + ": use its id"))
+        found = account.Clone()
     }
-    const a = app.Store().Find(id)
-    if !a.IsNull() return .Ok(a)
-    var matchValue = NoAccount()
-    const want = platform.CaseFold(id)
-    for x in app.Store().Items().Items() {
-        if platform.CaseFold(x.Title()) == want || platform.CaseFold(x.Issuer()) == want || platform.CaseFold(x.Name()) == want {
-            if !matchValue.IsNull() {
-                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "more than one account matches " + id + ": use its id"))
-            }
-            matchValue = x.Clone()
-        }
-    }
-    if matchValue.IsNull() {
-        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no account " + id))
-    }
-    return .Ok(matchValue)
+    if found.IsNull() return .Err(intentProblem { failure = .NotFound message = "no account " + id })
+    .Ok(found)
 }
 
-fn AuthenticatorIntentsCopyCode(app AuthenticatorApp, args jsondoc.Object, reply Unported_Singularity_AppIntentReply) void {
-    app.base().Hold()
-    var left Option<values.Fault> = .None
-    while true {
-        var failure Option<values.Fault> = .None
-        while true {
-            const got = AuthenticatorIntentsFind(app, AuthenticatorIntentsText(args, "id")) else fault {
-                failure = .Some(fault)
-                break
-            }
-            const a = got.Clone()
-            const r = app.Search().CopyReply(a.IdValue())
-            if r.IsNone() || unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:30", "member Singularity.SearchActivationReply.copy_text of Singularity.SearchActivationReply?").IsNone() {
-                failure = .Some(values.NewFault("GLib.IOError.PERMISSION_DENIED", "Authenticator is locked or the secret is not available; the person has to unlock it first"))
-                break
-            }
-            const left2 = SecondsLeft(platform.DateTimeNowUtc().ToUnix(), a.CodePeriod())
-            const b = jsondoc.NewBuilder()
-            b.BeginObject()
-            b.SetMemberName("copied")
-            b.AddStringValue("code")
-            b.SetMemberName("account")
-            b.AddStringValue(a.Title())
-            if a.Kind() != Kind.Hotp {
-                b.SetMemberName("valid_for_seconds")
-                b.AddIntValue(i64.From(left2))
-            }
-            b.SetMemberName("clears_in_seconds")
-            b.AddIntValue(i64.From(AuthSearchClearSeconds()))
-            b.SetMemberName("private")
-            b.BeginObject()
-            b.SetMemberName("clipboard")
-            b.BeginObject()
-            b.SetMemberName("text")
-            b.AddStringValue(cells.OrEmpty(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:42", "member Singularity.SearchActivationReply.copy_text of Singularity.SearchActivationReply?")))
-            b.SetMemberName("sensitive")
-            b.AddBooleanValue(true)
-            b.SetMemberName("clear_after")
-            b.AddIntValue(i64.From(AuthSearchClearSeconds()))
-            b.EndObject()
-            b.EndObject()
-            b.EndObject()
-            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:48", "call through Singularity.Apps.Authenticator.AuthenticatorIntents.copy_code.reply")
-            break
-        }
-        match failure {
-            Some(e): {
-                unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:50", "call through Singularity.Apps.Authenticator.AuthenticatorIntents.copy_code.reply")
-            }
-            None: {}
-        }
-        break
-    }
-    app.base().Release()
+fn writeText(&out json.Writer, name String, value String) void {
+    out.SetMemberName(name)
+    out.AddStringValue(value)
 }
 
-fn AuthenticatorIntentsInstall(app AuthenticatorApp) void {
-    const agent = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:57", "member Singularity.Application.agent of Singularity.Application")
-    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:58", "AddIntent takes only name String, description String, schema String, risk IntentRisk")
-    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:81", "call Singularity.AppAgent.add_async_intent on Singularity.AppAgent")
+fn writeAccount(&out json.Writer, account Account) void {
+    out.BeginObject()
+    writeText(&out, "id", account.IdValue())
+    writeText(&out, "name", account.Title())
+    const subtitle = account.Subtitle()
+    if subtitle != "" { writeText(&out, "account", subtitle) }
+    writeText(&out, "kind", account.Kind().ToId())
+    if account.Favorite() {
+        out.SetMemberName("favorite")
+        out.AddBooleanValue(true)
+    }
+    if account.Tags().Size() > 0 {
+        out.SetMemberName("tags")
+        out.BeginArray()
+        for tag in account.Tags().Items() { out.AddStringValue(tag) }
+        out.EndArray()
+    }
+    out.EndObject()
+}
+
+/// The accounts as an intent lists them, without codes or secrets.
+fn ListedAccounts(accounts cells.List<Account>, query String) String {
+    const wanted = gio.Utf8Casefold(query)
+    var out = json.NewWriter(false)
+    out.BeginArray()
+    for account in accounts.Items() {
+        if wanted != "" && !strings.Contains(gio.Utf8Casefold(account.Title()), wanted) &&
+            !strings.Contains(gio.Utf8Casefold(account.Subtitle()), wanted) { continue }
+        writeAccount(&out, account)
+    }
+    out.EndArray()
+    out.Text()
+}
+
+fn copiedCode(account Account, code String) String {
+    var out = json.NewWriter(false)
+    out.BeginObject()
+    writeText(&out, "copied", "code")
+    writeText(&out, "account", account.Title())
+    if account.Kind() != Kind.Hotp {
+        out.SetMemberName("valid_for_seconds")
+        out.AddIntValue(i64.From(SecondsLeft(UnixNow(), account.CodePeriod())))
+    }
+    out.SetMemberName("clears_in_seconds")
+    out.AddIntValue(i64.From(ClearSeconds()))
+    out.SetMemberName("private")
+    out.BeginObject()
+    out.SetMemberName("clipboard")
+    out.BeginObject()
+    writeText(&out, "text", code)
+    out.SetMemberName("sensitive")
+    out.AddBooleanValue(true)
+    out.SetMemberName("clear_after")
+    out.AddIntValue(i64.From(ClearSeconds()))
+    out.EndObject()
+    out.EndObject()
+    out.EndObject()
+    out.Text()
+}
+
+fn copyCode(app Authenticator, call sinty.AgentCall) void {
+    var arguments = sinty.AgentArguments(call)
+    const account = FindNamed(app.Store().Items(), argument(&arguments, "id")) else problem {
+        sinty.FailIntent(call, problem.failure, problem.message)
+        return
+    }
+    const code = FreshCode(app, account.IdValue()) else {
+        sinty.FailIntent(call, .PermissionDenied, "Authenticator is locked or the secret is not available; the person has to unlock it first")
+        return
+    }
+    sinty.ReplyIntent(call, copiedCode(account, code))
+}
+
+/// Lets the system agent list the accounts and copy a code without seeing it.
+fn InstallIntents(app Authenticator) void {
+    const listed = app.Clone()
+    app.Host.AddIntent("authenticator_accounts",
+        "The two-factor accounts in Authenticator, by name, with tags and favorites. Codes and secrets are never listed.",
+        "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}}}", .Read,
+        fn(call sinty.AgentCall) void capture($listed) {
+            var arguments = sinty.AgentArguments(call)
+            sinty.ReplyIntent(call, ListedAccounts(listed.Store().Sorted(), argument(&arguments, "query")))
+        })
+    const copied = app.Clone()
+    app.Host.AddIntent("authenticator_copy_code",
+        "Copy the current sign-in code of an account to the clipboard for the person to paste; it clears itself after 30 seconds. The code is never returned.",
+        "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}", .Undoable,
+        fn(call sinty.AgentCall) void capture($copied) {
+            const kept = sinty.KeepAgentCall(call)
+            const owner = copied.Clone()
+            owner.Host.Hold()
+            fibers.Start(fn() void capture($kept, $owner) {
+                copyCode(owner, kept)
+                owner.Host.Release()
+            })
+        })
 }

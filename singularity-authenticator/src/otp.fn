@@ -112,7 +112,8 @@ fn AlgorithmFromId(id String) Option<Algorithm> {
 
 fn Alphabet() String { "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" }
 
-fn Clean(text String) String {
+/// Writes a secret in one way: capitals, no spaces, dashes or padding.
+fn Base32Clean(text String) String {
     const sb = cells.NewWriter()
     for i in range(0, cells.Length(text), 1) {
         const c = cells.ByteAt(text, i)
@@ -127,7 +128,7 @@ fn Clean(text String) String {
 }
 
 fn Base32Decode(text String) values.Octets {
-    const s = Clean(text)
+    const s = Base32Clean(text)
     if s == "" return values.NoOctets()
     const outBytes = values.NewOctets(0)
     var buffer u64 = 0
@@ -139,15 +140,14 @@ fn Base32Decode(text String) values.Octets {
         bits += 5
         if bits >= 8 {
             bits -= 8
-            outBytes.AddAll(values.OctetsOfInts([i32.From(values.ByteOfU64((buffer >> values.UlongOfI32(bits)) & 0xff))]))
+            outBytes.Add(values.ByteOfU64((buffer >> values.UlongOfI32(bits)) & 0xff))
         }
     }
     if outBytes.Size() == 0 return values.NoOctets()
-    const result = outBytes.Copy()
-    return result.Copy()
+    outBytes
 }
 
-fn Encode(data values.Octets, padding bool) String {
+fn Base32Encode(data values.Octets, padding bool) String {
     const sb = cells.NewWriter()
     var buffer u64 = 0
     var bits = 0
@@ -170,7 +170,7 @@ fn Encode(data values.Octets, padding bool) String {
     return sb.Text()
 }
 
-fn IsValid(text String) bool {
+fn Base32IsValid(text String) bool {
     const d = Base32Decode(text)
     return !d.IsNull() && d.Size() > 0
 }
@@ -186,13 +186,13 @@ fn Hmac(algorithm Algorithm, key values.Octets, message values.Octets) values.Oc
     digest.Write(0, digest2, 0, digest2.Size())
     len = values.UlongOfI32(digest2.Size())
     digest.Resize(values.IntOfU64(len))
-    return digest.Copy()
+    digest
 }
 
 fn Truncate(key values.Octets, counter u64, algorithm Algorithm) u32 {
     var counter2 = counter
     const msg = values.NewOctets(8)
-    for i in range(7, 0 - 1, -1) {
+    for i in range(7, -1, -1) {
         msg.Set(i, values.ByteOfU64(counter2 & 0xff))
         counter2 = counter2 >> 8
     }
@@ -201,13 +201,13 @@ fn Truncate(key values.Octets, counter u64, algorithm Algorithm) u32 {
     return ((values.ShlU32(values.UintOfI32(i32.From(digest.At(offset)) & 0x7f), 24) | (u32.From(digest.At(offset + 1)) << 16)) | (u32.From(digest.At(offset + 2)) << 8)) | u32.From(digest.At(offset + 3))
 }
 
-fn Hotp(key values.Octets, counter u64, digits i32, algorithm Algorithm) String {
-    const valueValue = Truncate(key, counter, algorithm)
+fn OtpHotp(key values.Octets, counter u64, digits i32, algorithm Algorithm) String {
+    const value = Truncate(key, counter, algorithm)
     var mod u64 = 1
     for i in range(0, digits, 1) {
         mod = values.MulU64(mod, 10)
     }
-    var code = format.U64(u64.From(valueValue) % mod)
+    var code = format.U64(u64.From(value) % mod)
     while cells.Length(code) < digits {
         code = "0" + code
     }
@@ -223,16 +223,16 @@ fn TimeCounter(unixTime i64, period i32, t0 i64) u64 {
     return values.UlongOfI64((unixTime - t0) / i64.From(period2))
 }
 
-fn Totp(key values.Octets, unixTime i64, period i32, digits i32, algorithm Algorithm) String {
-    return Hotp(key, TimeCounter(unixTime, period, 0), digits, algorithm)
+fn OtpTotp(key values.Octets, unixTime i64, period i32, digits i32, algorithm Algorithm) String {
+    return OtpHotp(key, TimeCounter(unixTime, period, 0), digits, algorithm)
 }
 
-fn Steam(key values.Octets, unixTime i64) String {
-    var valueValue = Truncate(key, TimeCounter(unixTime, 30, 0), Algorithm.Sha1)
+fn OtpSteam(key values.Octets, unixTime i64) String {
+    var value = Truncate(key, TimeCounter(unixTime, 30, 0), Algorithm.Sha1)
     const sb = cells.NewWriter()
     for i in range(0, 5, 1) {
-        sb.Append(values.ByteText(cells.ByteAt(SteamAlphabet(), values.IntOfU32(valueValue % values.UintOfI32(cells.Length(SteamAlphabet()))))))
-        valueValue = valueValue / values.UintOfI32(cells.Length(SteamAlphabet()))
+        sb.Append(values.ByteText(cells.ByteAt(SteamAlphabet(), values.IntOfU32(value % values.UintOfI32(cells.Length(SteamAlphabet()))))))
+        value = value / values.UintOfI32(cells.Length(SteamAlphabet()))
     }
     return sb.Text()
 }

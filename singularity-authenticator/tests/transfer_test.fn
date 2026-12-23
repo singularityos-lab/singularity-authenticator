@@ -1,0 +1,136 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.platform
+import sinty.values
+import sit.gio as gio
+import std.testing
+import std.text
+import texts
+
+fn imported(name String) ImportResult { accepted<ImportResult>(TransferParse(fixture(name))) }
+
+fn freshFolder() String {
+    const folder = values.JoinPath([values.TemporaryDirectory(), "auth-" + values.NewUuid()])
+    testing.Equal(values.MakeDirectories(folder), 0)
+    folder
+}
+
+test "a plain backup of Aegis" {
+    const result = imported("aegis_plain.json")
+    same(result.Format(), "Aegis")
+    testing.Equal(result.Accounts().Size(), 4)
+    testing.Equal(result.Skipped(), 2)
+    const first = result.Accounts().At(0)
+    testing.Assert(first.Issuer() == "GitHub" && first.Name() == "alice@example.com" && first.Kind() == Kind.Totp && first.Digits() == 6)
+    const cloud = result.Accounts().At(1)
+    testing.Assert(cloud.Algorithm() == Algorithm.Sha256 && cloud.Digits() == 8 && cloud.Period() == 60)
+    const bank = result.Accounts().At(2)
+    testing.Assert(bank.Kind() == Kind.Hotp && bank.Counter() == 12 && bank.Algorithm() == Algorithm.Sha512 && bank.Digits() == 7)
+    const steam = result.Accounts().At(3)
+    testing.Assert(steam.Kind() == Kind.Steam && steam.CodeDigits() == 5)
+}
+
+test "backups that are locked or broken" {
+    refused<ImportResult>(TransferParse(fixture("aegis_encrypted.json")), "AccountError.ENCRYPTED")
+    refused<ImportResult>(TransferParse(fixture("broken.json")), "AccountError.INVALID")
+}
+
+test "a backup of andOTP" {
+    const result = imported("andotp.json")
+    same(result.Format(), "andOTP")
+    testing.Equal(result.Accounts().Size(), 4)
+    testing.Equal(result.Skipped(), 2)
+    const first = result.Accounts().At(0)
+    testing.Assert(first.Issuer() == "GitLab" && first.Name() == "dev@example.com")
+    const old = result.Accounts().At(1)
+    testing.Assert(old.Issuer() == "Legacy Corp" && old.Name() == "old@example.com" && old.Period() == 45 && old.Digits() == 8)
+    const hot = result.Accounts().At(2)
+    testing.Assert(hot.Kind() == Kind.Hotp && hot.Issuer() == "Counter" && hot.Name() == "hot" && hot.Counter() == 3)
+    testing.Assert(result.Accounts().At(3).Kind() == Kind.Steam)
+}
+
+test "a list of links" {
+    const result = imported("uris.txt")
+    same(result.Format(), "otpauth")
+    testing.Equal(result.Accounts().Size(), 3)
+    testing.Equal(result.Skipped(), 2)
+    testing.Assert(result.Accounts().At(1).Kind() == Kind.Hotp && result.Accounts().At(1).Counter() == 5)
+    testing.Assert(result.Accounts().At(2).Kind() == Kind.Steam)
+    refused<ImportResult>(TransferParse("\n# nothing\n"), "AccountError.INVALID")
+    refused<ImportResult>(TransferParse("hello\nworld"), "AccountError.INVALID")
+}
+
+test "exports read back the same" {
+    const original = imported("aegis_plain.json").Accounts()
+    const again = accepted<ImportResult>(TransferParse(ExportAegis(original)))
+    const links = accepted<ImportResult>(TransferParse(ExportUriList(original)))
+    testing.Assert(again.Accounts().Size() == original.Size() && again.Skipped() == 0)
+    testing.Assert(links.Accounts().Size() == original.Size() && links.Skipped() == 0)
+    for at in range(0, original.Size(), 1) {
+        const want = cells.OrEmpty(original.At(at).Code(1700000000))
+        testing.Assert(again.Accounts().At(at).SameAs(original.At(at)))
+        testing.Assert(links.Accounts().At(at).SameAs(original.At(at)))
+        same(cells.OrEmpty(again.Accounts().At(at).Code(1700000000)), want)
+        same(cells.OrEmpty(links.Accounts().At(at).Code(1700000000)), want)
+        testing.Assert(links.Accounts().At(at).Counter() == original.At(at).Counter())
+    }
+    same(ExportUriList(cells.Handles<Account>()), "")
+}
+
+test "no secret reaches the disk" {
+    const folder = freshFolder()
+    const file = values.JoinPath([folder, "accounts.json"])
+    const store = NewAccountStore(.Some(file))
+    const a = NewAccount()
+    a.SetIdValue("acc-1")
+    a.SetIssuer("GitHub")
+    a.SetName("alice")
+    a.SetKind(Kind.Hotp)
+    a.SetAlgorithm(Algorithm.Sha256)
+    a.SetDigits(7)
+    a.SetCounter(99)
+    a.SetSecret("JBSWY3DPEHPK3PXP")
+    store.Items().Add(a)
+    store.Save()
+    const written = accepted<values.Octets>(values.ReadFile(file)).Text()
+    testing.Assert(!text.Contains(written, "JBSWY3DPEHPK3PXP"))
+    testing.Assert(!text.Contains(written, "secret"))
+    const reread = NewAccountStore(.Some(file))
+    testing.Equal(reread.Items().Size(), 1)
+    const b = reread.Items().At(0)
+    testing.Assert(b.IdValue() == "acc-1" && b.Issuer() == "GitHub" && b.Kind() == Kind.Hotp)
+    testing.Assert(b.Algorithm() == Algorithm.Sha256 && b.Digits() == 7 && b.Counter() == 99 && b.Secret() == "")
+    store.ForgetSecrets()
+    same(store.Items().At(0).Secret(), "")
+    discard values.RemoveFile(file)
+    discard values.RemoveFile(folder)
+}
+
+test "the old settings file is taken over once" {
+    const folder = freshFolder()
+    discard platform.SetEnvironment("GSETTINGS_BACKEND", "memory", true)
+    var compile = texts.NewList()
+    compile.Append("glib-compile-schemas")
+    compile.Append("--targetdir=" + folder)
+    compile.Append("../data")
+    const compiled = sinty.RunCommand(compile, sinty.CommandFlagsCapture()) else problem { panic(problem) }
+    discard compiled
+    const file = values.JoinPath([folder, "c.json"])
+    discard accepted<bool>(values.WriteFile(file, values.OctetsOfText("{ \"lock\": \"keyring\", \"lock_minutes\": 12, \"favicons\": false, \"clear_clipboard\": true }")))
+    const native = gio.NewSettingsFromDirectory("dev.sinty.authenticator", folder) else { panic("the schema was not compiled") }
+    const settings = appcore.SettingsOf($native)
+    const c = NewConfigWith(settings, .Some(file))
+    testing.Assert(c.LockMode() == LockMode.Keyring && c.LockMinutes() == 12 && !c.Favicons() && c.ClearClipboard())
+    testing.Assert(!values.FileExists(file) && values.FileExists(file + ".migrated"))
+    c.SetLockMinutes(500)
+    const d = NewConfigWith(settings, .Some(file))
+    testing.Assert(d.LockMode() == LockMode.Keyring && d.LockMinutes() == 120 && !d.Favicons())
+    d.SetLockMode(LockMode.None)
+    testing.Assert(c.LockMode() == LockMode.None)
+    discard values.RemoveFile(file + ".migrated")
+    discard values.RemoveFile(values.JoinPath([folder, "gschemas.compiled"]))
+    discard values.RemoveFile(folder)
+}

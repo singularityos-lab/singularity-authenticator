@@ -1,0 +1,132 @@
+package main
+
+import sinty.cells
+import sinty.values
+import std.testing
+
+test "counter codes of RFC 4226" {
+    const want [String] = ["755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583", "399871", "520489"]
+    var counter u64 = 0
+    for code in want {
+        same(OtpHotp(seed1(), counter, 6, Algorithm.Sha1), code)
+        counter += 1
+    }
+}
+
+test "truncation of RFC 4226" {
+    const want [u32] = [1284755224, 1094287082, 137359152, 1726969429, 1640338314, 868254676, 1918287922, 82162583, 673399871, 645520489]
+    var counter u64 = 0
+    for value in want {
+        testing.Assert(Truncate(seed1(), counter, Algorithm.Sha1) == value)
+        counter += 1
+    }
+}
+
+test "time codes of RFC 6238" {
+    const times [i64] = [59, 1111111109, 1111111111, 1234567890, 2000000000, 20000000000]
+    const sha1 [String] = ["94287082", "07081804", "14050471", "89005924", "69279037", "65353130"]
+    const sha256 [String] = ["46119246", "68084774", "67062674", "91819424", "90698825", "77737706"]
+    const sha512 [String] = ["90693936", "25091201", "99943326", "93441116", "38618901", "47863826"]
+    var at usize = 0
+    for time in times {
+        same(OtpTotp(seed1(), time, 30, 8, Algorithm.Sha1), sha1[at])
+        same(OtpTotp(seed256(), time, 30, 8, Algorithm.Sha256), sha256[at])
+        same(OtpTotp(seed512(), time, 30, 8, Algorithm.Sha512), sha512[at])
+        at += 1
+    }
+}
+
+test "digits and periods" {
+    same(OtpTotp(seed1(), 59, 30, 6, Algorithm.Sha1), "287082")
+    same(OtpTotp(seed1(), 59, 30, 7, Algorithm.Sha1), "4287082")
+    same(OtpTotp(seed1(), 119, 60, 6, Algorithm.Sha1), OtpHotp(seed1(), 1, 6, Algorithm.Sha1))
+    same(OtpTotp(seed1(), 45, 15, 6, Algorithm.Sha1), OtpHotp(seed1(), 3, 6, Algorithm.Sha1))
+    testing.Assert(TimeCounter(59, 30, 0) == 1)
+    testing.Assert(TimeCounter(-5, 30, 0) == 0)
+    testing.Equal(SecondsLeft(59, 30), 1)
+    testing.Equal(SecondsLeft(60, 30), 30)
+    testing.Equal(SecondsLeft(61, 0), 29)
+}
+
+test "steam codes" {
+    const key = Base32Decode("JBSWY3DPEHPK3PXP")
+    same(OtpSteam(key, 0), "VH8YJ")
+    same(OtpSteam(key, 59), "2YXGV")
+    same(OtpSteam(key, 1111111109), "CWDGV")
+    same(OtpSteam(key, 1700000000), "2KM2P")
+    same(OtpSteam(seed1(), 59), "PV9M4")
+    same(OtpSteam(seed1(), 1234567890), "VHHQY")
+    testing.Equal(cells.Length(OtpSteam(key, 1234)), 5)
+}
+
+test "the code of an account" {
+    const account = NewAccount()
+    account.SetSecret(Base32Encode(seed1(), false))
+    account.SetDigits(8)
+    account.SetAlgorithm(Algorithm.Sha1)
+    same(cells.OrEmpty(account.Code(1234567890)), "89005924")
+    account.SetKind(Kind.Hotp)
+    account.SetDigits(6)
+    account.SetCounter(9)
+    same(cells.OrEmpty(account.Code(0)), "520489")
+    account.SetKind(Kind.Steam)
+    same(cells.OrEmpty(account.Code(59)), "PV9M4")
+    same(AccountGroupCode("123456"), "123 456")
+    same(AccountGroupCode("1234567"), "1234 567")
+    same(AccountGroupCode("12345678"), "1234 5678")
+    same(AccountGroupCode("VH8YJ"), "VH8YJ")
+}
+
+test "base32 of RFC 4648" {
+    const plain [String] = ["f", "fo", "foo", "foob", "fooba", "foobar"]
+    const encoded [String] = ["MY======", "MZXQ====", "MZXW6===", "MZXW6YQ=", "MZXW6YTB", "MZXW6YTBOI======"]
+    var at usize = 0
+    for word in plain {
+        const data = values.OctetsOfText(word)
+        same(Base32Encode(data, true), encoded[at])
+        testing.Assert(Base32Decode(encoded[at]).Equal(data))
+        testing.Assert(Base32Decode(values.Down(values.Replaced(encoded[at], "=", ""))).Equal(data))
+        at += 1
+    }
+    same(Base32Encode(values.OctetsOfText("foobar"), false), "MZXW6YTBOI")
+}
+
+test "base32 as people write it" {
+    const hello = values.OctetsOfInts([72, 101, 108, 108, 111, 33, 222, 173, 190, 239])
+    testing.Assert(Base32Decode("jbsw y3dp-ehpk 3pxp").Equal(hello))
+    testing.Assert(Base32Decode("JBSWY3DPEHPK3PXP").Equal(hello))
+    same(Base32Clean(" ab-cd=="), "ABCD")
+}
+
+test "base32 that is not" {
+    for wrong in ["", "====", "A", "JBSWY3DP1", "JBSWY3D0", "JBSW!3DP"] {
+        testing.Assert(Base32Decode(wrong).IsNull())
+    }
+    testing.Assert(!Base32IsValid("89"))
+    testing.Assert(Base32IsValid("JBSWY3DPEHPK3PXP"))
+}
+
+fn stretched(algorithm Algorithm, password String, iterations u32, length i32) String {
+    VaultToHex(Pbkdf2Derive(algorithm, values.OctetsOfText(password), values.OctetsOfText("salt"), iterations, length))
+}
+
+test "PBKDF2 vectors" {
+    same(stretched(Algorithm.Sha1, "password", 1, 20), "0c60c80f961f0e71f3a9b524af6012062fe037a6")
+    same(stretched(Algorithm.Sha1, "password", 2, 20), "ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957")
+    same(stretched(Algorithm.Sha1, "password", 4096, 20), "4b007901b765489abead49d926f721d065a429c1")
+    same(stretched(Algorithm.Sha256, "passwd", 1, 64),
+        "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783")
+    same(stretched(Algorithm.Sha512, "password", 2, 64),
+        "e1d9c16aa681708a45f5c7c4e215ceb66e011a2e9f0040713f18aefdb866d53cf76cab2868a39b9f7840edce4fef5a82be67335c77a6068e04112754f27ccf4e")
+}
+
+test "the lock password" {
+    const hash = PasswordHashCreate("correct horse", 1000)
+    testing.Assert(cells.IndexOf(hash, "pbkdf2-sha256$1000$", 0) == 0)
+    testing.Assert(PasswordHashVerify("correct horse", hash))
+    testing.Assert(!PasswordHashVerify("correct horsE", hash))
+    testing.Assert(!PasswordHashVerify("", hash))
+    testing.Assert(hash != PasswordHashCreate("correct horse", 1000))
+    testing.Assert(!PasswordHashVerify("x", "garbage"))
+    testing.Assert(!PasswordHashVerify("x", "pbkdf2-sha256$0$AAAA$AAAA"))
+}

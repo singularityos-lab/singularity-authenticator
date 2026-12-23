@@ -67,7 +67,7 @@ struct ProtoReader implements cells.Handle<ProtoReader> {
     }
 
     fn Varint(self) Result<u64, values.Fault> {
-        var valueValue u64 = 0
+        var value u64 = 0
         for shift in range(0, 64, 7) {
             if self.Pos() >= self.End() {
                 return .Err(values.NewFault("Singularity.Apps.Authenticator.ProtoError.TRUNCATED", "varint runs past the end"))
@@ -78,8 +78,8 @@ struct ProtoReader implements cells.Handle<ProtoReader> {
             if shift == 63 && (i32.From(b) & 0x7e) != 0 {
                 return .Err(values.NewFault("Singularity.Apps.Authenticator.ProtoError.MALFORMED", "varint overflows 64 bits"))
             }
-            valueValue = valueValue | values.ShlU64(values.UlongOfI32(i32.From(b) & 0x7f), values.IntOfU64(values.UlongOfI32(shift)))
-            if (i32.From(b) & 0x80) == 0 return .Ok(valueValue)
+            value = value | values.ShlU64(values.UlongOfI32(i32.From(b) & 0x7f), values.IntOfU64(values.UlongOfI32(shift)))
+            if (i32.From(b) & 0x80) == 0 return .Ok(value)
         }
         return .Err(values.NewFault("Singularity.Apps.Authenticator.ProtoError.MALFORMED", "varint is longer than 10 bytes"))
     }
@@ -140,6 +140,7 @@ struct ProtoReader implements cells.Handle<ProtoReader> {
         match wire {
             Varint: {
                 const got = self.Varint() else fault { return .Err(fault) }
+                discard got
             }
             Fixed64: {
                 const done = self.Advance(8) else fault { return .Err(fault) }
@@ -151,6 +152,7 @@ struct ProtoReader implements cells.Handle<ProtoReader> {
             }
             Bytes: {
                 const got = self.Bytes() else fault { return .Err(fault) }
+                discard got
             }
         }
         .Ok(true)
@@ -336,7 +338,7 @@ fn ReadAccount(r ProtoReader) Result<Account, values.Fault> {
         }
     }
     if secret.IsNull() || secret.Size() == 0 return .Ok(NoAccount())
-    a.SetSecret(Encode(secret, false))
+    a.SetSecret(Base32Encode(secret, false))
     const subject = algorithm
     if subject == 0 || subject == 1 {
         a.SetAlgorithm(Algorithm.Sha1)
@@ -415,10 +417,18 @@ fn MigrationDecode(payload values.Octets) Result<MigrationResult, values.Fault> 
                 }
             } else {
                 if field == 3 && wire == WireType.Varint {
-                    result.SetBatchSize(values.IntOfU64(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_migration:212", "function uint64.min")))
+                    const got2 = r.Varint() else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    result.SetBatchSize(values.IntOfU64(got2 if got2 < 1000 else 1000))
                 } else {
                     if field == 4 && wire == WireType.Varint {
-                        result.SetBatchIndex(values.IntOfU64(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_migration:214", "function uint64.min")))
+                        const got2 = r.Varint() else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        result.SetBatchIndex(values.IntOfU64(got2 if got2 < 1000 else 1000))
                     } else {
                         if field == 5 && wire == WireType.Varint {
                             const got2 = r.Varint() else fault {
@@ -440,17 +450,7 @@ fn MigrationDecode(payload values.Octets) Result<MigrationResult, values.Fault> 
         if !failure.IsNone() break
         break
     }
-    match failure {
-        Some(raised): {
-            if raised.Matches("Singularity.Apps.Authenticator.ProtoError") {
-                const e = raised.Clone()
-                return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The Google Authenticator export is damaged.")))
-            } else {
-                return .Err(raised.Clone())
-            }
-        }
-        None: {}
-    }
+    if failure.IsSome() return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The Google Authenticator export is damaged.")))
     if result.BatchSize() < 1 {
         result.SetBatchSize(1)
     }

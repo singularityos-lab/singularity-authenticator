@@ -1,0 +1,39 @@
+package main
+
+import sinty.values
+import std.testing
+
+fn seed1() values.Octets { values.OctetsOfText("12345678901234567890") }
+
+fn seed256() values.Octets { values.OctetsOfText("12345678901234567890123456789012") }
+
+fn seed512() values.Octets { values.OctetsOfText("1234567890123456789012345678901234567890123456789012345678901234") }
+
+fn same(got String, want String) void {
+    if got != want { panic("got " + got + ", want " + want) }
+}
+
+fn fixture(name String) String {
+    const data = values.ReadFile("tests/fixtures/" + name) else fault { panic(fault.Message) }
+    data.Text()
+}
+
+fn accepted<T>($result Result<T, values.Fault>) T {
+    match result {
+        Ok(value): value
+        Err(problem): panic(problem.Message)
+    }
+}
+
+fn refused<T>(result Result<T, values.Fault>, kind String) void {
+    match result {
+        Ok(_): panic("accepted, not refused as " + kind)
+        Err(problem): { if !problem.Matches("Singularity.Apps.Authenticator." + kind) { panic("refused with " + problem.Message) } }
+    }
+}
+
+fn parsedUri(uri String) Account { accepted<Account>(AccountParseUri(uri)) }
+
+test "the fixtures are there" {
+    testing.Assert(fixture("broken.json") != "")
+}

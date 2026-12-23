@@ -111,13 +111,13 @@ struct Account implements cells.Handle<Account> {
         const subject = self.Kind()
         match subject {
             Hotp: {
-                return .Some(Hotp(key, self.Counter(), self.Digits(), self.Algorithm()))
+                return .Some(OtpHotp(key, self.Counter(), self.Digits(), self.Algorithm()))
             }
             Steam: {
-                return .Some(Steam(key, unixTime))
+                return .Some(OtpSteam(key, unixTime))
             }
             _: {
-                return .Some(Totp(key, unixTime, self.Period(), self.Digits(), self.Algorithm()))
+                return .Some(OtpTotp(key, unixTime, self.Period(), self.Digits(), self.Algorithm()))
             }
         }
     }
@@ -163,7 +163,7 @@ struct Account implements cells.Handle<Account> {
     }
 
     fn SameAs(self, other Account) bool {
-        return Clean(self.Secret()) == Clean(other.Secret()) && self.Kind() == other.Kind() && values.Down(self.Issuer()) == values.Down(other.Issuer()) && values.Down(self.Name()) == values.Down(other.Name())
+        return Base32Clean(self.Secret()) == Base32Clean(other.Secret()) && self.Kind() == other.Kind() && values.Down(self.Issuer()) == values.Down(other.Issuer()) && values.Down(self.Name()) == values.Down(other.Name())
     }
 
     fn Copy(self) Account {
@@ -229,7 +229,7 @@ struct Account implements cells.Handle<Account> {
         }
         sb.Append(AccountEscape(self.Name()))
         sb.Append("?secret=")
-        sb.Append(Clean(self.Secret()))
+        sb.Append(Base32Clean(self.Secret()))
         if self.Issuer() != "" {
             sb.Append("&issuer=" + AccountEscape(self.Issuer()))
         }
@@ -313,15 +313,15 @@ fn AccountCleanTag(text String) String {
 
 fn AccountFromMetaJson(o jsondoc.Object) Account {
     const id = o.GetStringMemberWithDefault("id", "")
-    if false || id == "" return NoAccount()
+    if id == "" return NoAccount()
     const a = NewAccount()
     a.SetIdValue(strings.Copy(id))
     a.SetIssuer(o.GetStringMemberWithDefault("issuer", ""))
     a.SetName(o.GetStringMemberWithDefault("name", ""))
     const found = KindFromId(o.GetStringMemberWithDefault("type", "totp"))
-    a.SetKind(values.Must(found) if !found.IsNone() else values.Must(.Some(Kind.Totp)))
+    a.SetKind(values.ValueOr(found, Kind.Totp))
     const found2 = AlgorithmFromId(o.GetStringMemberWithDefault("algorithm", "SHA1"))
-    a.SetAlgorithm(values.Must(found2) if !found2.IsNone() else values.Must(.Some(Algorithm.Sha1)))
+    a.SetAlgorithm(values.ValueOr(found2, Algorithm.Sha1))
     a.SetDigits(values.IntOfI64(o.GetIntMemberWithDefault("digits", 6)))
     a.SetPeriod(values.IntOfI64(o.GetIntMemberWithDefault("period", 30)))
     a.SetCounter(values.UlongOfI64(values.MaxLong(0, o.GetIntMemberWithDefault("counter", 0))))
@@ -341,7 +341,7 @@ fn AccountFromMetaJson(o jsondoc.Object) Account {
 
 fn AccountDecodeComponent(text String, plusIsSpace bool) String {
     const s = values.Replaced(text, "+", " ") if plusIsSpace else strings.Copy(text)
-    return cells.OrEmpty(values.EitherText(platform.UriUnescape(s, ""), .Some(strings.Copy(s))))
+    return cells.Or(platform.UriUnescape(s, ""), s)
 }
 
 fn AccountParseUri(text String) Result<Account, values.Fault> {
@@ -438,14 +438,14 @@ fn AccountParseUri(text String) Result<Account, values.Fault> {
             }
         }
     }
-    if secret.IsNone() || Clean(cells.OrEmpty(secret)) == "" {
+    if secret.IsNone() || Base32Clean(cells.OrEmpty(secret)) == "" {
         return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The link has no secret key.")))
     }
     if Base32Decode(cells.OrEmpty(secret)).IsNull() {
         return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("Invalid secret key in the link.")))
     }
-    a.SetSecret(Clean(cells.OrEmpty(secret)))
-    a.SetIssuer(cells.OrEmpty(cells.CopyOption(issuer) if !issuer.IsNone() && !cells.IsText(issuer, "") else .Some(strings.Copy(labelIssuer))))
+    a.SetSecret(Base32Clean(cells.OrEmpty(secret)))
+    a.SetIssuer(cells.OrEmpty(issuer) if cells.OrEmpty(issuer) != "" else labelIssuer)
     if a.Kind() == Kind.Hotp && !haveCounter {
         a.SetCounter(0)
     }
@@ -567,25 +567,13 @@ fn NewImportResult() ImportResult {
 
 fn ParseJson(text String) Result<jsondoc.Node, values.Fault> {
     const parser = jsondoc.NewParser()
-    var failure Option<values.Fault> = .None
-    while true {
-        const got = parser.LoadFromData(text) else fault {
-            failure = .Some(fault)
-            break
-        }
-        break
-    }
-    match failure {
-        Some(e): {
-            return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The file is not valid JSON.")))
-        }
-        None: {}
+    match parser.LoadFromData(text) {
+        Ok(_): {}
+        Err(_): { return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The file is not valid JSON."))) }
     }
     const root = parser.GetRoot()
-    if root.IsNull() {
-        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The file is empty.")))
-    }
-    return .Ok(root)
+    if root.IsNull() return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The file is empty.")))
+    .Ok(root)
 }
 
 fn Str(o jsondoc.Object, name String) String {
@@ -610,7 +598,7 @@ fn Num(o jsondoc.Object, name String, fallback i64) i64 {
 }
 
 fn Finish(a Account) bool {
-    a.SetSecret(Clean(a.Secret()))
+    a.SetSecret(Base32Clean(a.Secret()))
     if a.Kind() == Kind.Steam {
         a.SetDigits(5)
         a.SetPeriod(30)
@@ -651,10 +639,14 @@ fn ParseAegis(text String) Result<ImportResult, values.Fault> {
 }
 
 fn ParseAegisEncrypted(text String, password String) Result<ImportResult, values.Fault> {
-    const got = Open(text, password) else fault { return .Err(fault) }
-    const plain = strings.Copy(got)
+    const plain = VaultOpen(text, password) else fault { return .Err(fault) }
+    ParseAegisPlain(plain)
+}
+
+/// Reads the database of a backup once its password opened it.
+fn ParseAegisPlain(plain String) Result<ImportResult, values.Fault> {
     const got2 = ParseJson(plain) else fault { return .Err(fault) }
-    const root = got2.Clone()
+    const root = got2
     if root.GetNodeType() != jsondoc.NodeType.Object {
         return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("The backup is damaged.")))
     }
@@ -717,7 +709,7 @@ fn ParseAegisDb(db jsondoc.Object) ImportResult {
         a.SetIssuer(Str(e, "issuer"))
         a.SetSecret(Str(info, "secret"))
         const found = AlgorithmFromId(Str(info, "algo"))
-        a.SetAlgorithm(values.Must(found) if !found.IsNone() else values.Must(.Some(Algorithm.Sha1)))
+        a.SetAlgorithm(values.ValueOr(found, Algorithm.Sha1))
         a.SetDigits(values.IntOfI64(Num(info, "digits", 6)))
         a.SetPeriod(values.IntOfI64(Num(info, "period", 30)))
         a.SetCounter(values.UlongOfI64(values.MaxLong(0, Num(info, "counter", 0))))
@@ -768,7 +760,7 @@ fn ParseAndotp(text String) Result<ImportResult, values.Fault> {
         }
         a.SetName(cells.Strip(label))
         const found = AlgorithmFromId(Str(e, "algorithm"))
-        a.SetAlgorithm(values.Must(found) if !found.IsNone() else values.Must(.Some(Algorithm.Sha1)))
+        a.SetAlgorithm(values.ValueOr(found, Algorithm.Sha1))
         a.SetDigits(values.IntOfI64(Num(e, "digits", 6)))
         a.SetPeriod(values.IntOfI64(Num(e, "period", 30)))
         a.SetCounter(values.UlongOfI64(values.MaxLong(0, Num(e, "counter", 0))))
@@ -781,6 +773,18 @@ fn ParseAndotp(text String) Result<ImportResult, values.Fault> {
     return .Ok(result)
 }
 
+fn readLine(line String, result ImportResult) Result<bool, values.Fault> {
+    if IsMigration(line) {
+        const batch = MigrationParse(line) else fault { return .Err(fault) }
+        result.Accounts().AddAll(batch.base.Accounts())
+        result.SetSkipped(result.Skipped() + batch.base.Skipped())
+        return .Ok(true)
+    }
+    const account = AccountParseUri(line) else fault { return .Err(fault) }
+    result.Accounts().Add(account)
+    .Ok(true)
+}
+
 fn ParseUriList(text String) Result<ImportResult, values.Fault> {
     const result = NewImportResult()
     result.SetFormat("otpauth")
@@ -789,35 +793,9 @@ fn ParseUriList(text String) Result<ImportResult, values.Fault> {
         const line = cells.Strip(raw)
         if line == "" || strings.StartsWith(line, "#") continue
         any = true
-        var failure Option<values.Fault> = .None
-        while true {
-            if IsMigration(line) {
-                const got = MigrationParse(line) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const batch = got.Clone()
-                result.Accounts().AddAll(batch.base.Accounts())
-                result.SetSkipped(result.Skipped() + batch.base.Skipped())
-            } else {
-                const got = AccountParseUri(line) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                result.Accounts().Add(got.Clone())
-            }
-            break
-        }
-        match failure {
-            Some(raised): {
-                if raised.Matches("Singularity.Apps.Authenticator.AccountError") {
-                    const e = raised.Clone()
-                    result.SetSkipped(result.Skipped() + 1)
-                } else {
-                    return .Err(raised.Clone())
-                }
-            }
-            None: {}
+        match readLine(line, result) {
+            Ok(_): {}
+            Err(_): result.SetSkipped(result.Skipped() + 1)
         }
     }
     if !any {
@@ -901,7 +879,7 @@ fn AegisDb(accounts cells.List<Account>) jsondoc.Node {
         b.SetMemberName("info")
         b.BeginObject()
         b.SetMemberName("secret")
-        b.AddStringValue(Clean(a2.Secret()))
+        b.AddStringValue(Base32Clean(a2.Secret()))
         b.SetMemberName("algo")
         b.AddStringValue(a2.Algorithm().ToId())
         b.SetMemberName("digits")
@@ -946,7 +924,7 @@ fn ToText(node jsondoc.Node, pretty bool) String {
 }
 
 fn ExportAegisEncrypted(accounts cells.List<Account>, password String, n u64) Result<String, values.Fault> {
-    const got = Seal(ToText(AegisDb(accounts), false), password, n) else fault { return .Err(fault) }
+    const got = VaultSeal(ToText(AegisDb(accounts), false), password, n) else fault { return .Err(fault) }
     return .Ok(strings.Copy(got))
 }
 

@@ -76,61 +76,54 @@ struct Config implements cells.Handle<Config> {
         return LockModeFromId(self.Settings().GetString("lock-mode"))
     }
 
-    fn SetLockMode(self, valueValue LockMode) void {
-        discard self.Settings().SetString("lock-mode", valueValue.ToId())
+    fn SetLockMode(self, value LockMode) void {
+        discard self.Settings().SetString("lock-mode", value.ToId())
     }
 
     fn LockMinutes(self) i32 {
         return self.Settings().GetInt("lock-minutes")
     }
 
-    fn SetLockMinutes(self, valueValue i32) void {
-        discard self.Settings().SetInt("lock-minutes", numeric.ClampInt(valueValue, 1, 120))
+    fn SetLockMinutes(self, value i32) void {
+        discard self.Settings().SetInt("lock-minutes", numeric.ClampInt(value, 1, 120))
     }
 
     fn Favicons(self) bool {
         return self.Settings().GetBoolean("download-icons")
     }
 
-    fn SetFavicons(self, valueValue bool) void {
-        discard self.Settings().SetBoolean("download-icons", valueValue)
+    fn SetFavicons(self, value bool) void {
+        discard self.Settings().SetBoolean("download-icons", value)
     }
 
     fn ClearClipboard(self) bool {
         return self.Settings().GetBoolean("clear-clipboard")
     }
 
-    fn SetClearClipboard(self, valueValue bool) void {
-        discard self.Settings().SetBoolean("clear-clipboard", valueValue)
+    fn SetClearClipboard(self, value bool) void {
+        discard self.Settings().SetBoolean("clear-clipboard", value)
     }
 
     fn Migrate(self, path String) void {
         if !values.FileExists(path) return
-        var failure Option<values.Fault> = .None
-        while true {
-            const parser = jsondoc.NewParser()
-            const got = parser.LoadFromFile(path) else fault {
-                failure = .Some(fault)
-                break
+        const parser = jsondoc.NewParser()
+        match parser.LoadFromFile(path) {
+            Ok(_): {}
+            Err(problem): {
+                values.Warn("authenticator: " + problem.Message)
+                return
             }
-            const root = parser.GetRoot()
-            if !root.IsNull() && root.GetNodeType() == jsondoc.NodeType.Object {
-                const o = root.GetObject()
-                self.SetLockMode(LockModeFromId(o.GetStringMemberWithDefault("lock", "none")))
-                self.SetLockMinutes(values.IntOfI64(o.GetIntMemberWithDefault("lock_minutes", 5)))
-                self.SetFavicons(o.GetBooleanMemberWithDefault("favicons", true))
-                self.SetClearClipboard(o.GetBooleanMemberWithDefault("clear_clipboard", true))
-                gio.SettingsSync()
-            }
-            discard values.RenameFile(path, path + ".migrated")
-            break
         }
-        match failure {
-            Some(e): {
-                values.Warn("authenticator: " + e.Message)
-            }
-            None: {}
+        const root = parser.GetRoot()
+        if !root.IsNull() && root.GetNodeType() == jsondoc.NodeType.Object {
+            const o = root.GetObject()
+            self.SetLockMode(LockModeFromId(o.GetStringMemberWithDefault("lock", "none")))
+            self.SetLockMinutes(values.IntOfI64(o.GetIntMemberWithDefault("lock_minutes", 5)))
+            self.SetFavicons(o.GetBooleanMemberWithDefault("favicons", true))
+            self.SetClearClipboard(o.GetBooleanMemberWithDefault("clear_clipboard", true))
+            gio.SettingsSync()
         }
+        discard values.RenameFile(path, path + ".migrated")
     }
 }
 
@@ -148,9 +141,12 @@ fn freshConfig() Config {
     Config { cell = cells.NewCell(configFields()) }
 }
 
-fn NewConfig(legacyFile Option<String>) Config {
+fn NewConfig(legacyFile Option<String>) Config { NewConfigWith(appcore.NewSettings("dev.sinty.authenticator"), legacyFile) }
+
+/// Reads the settings and takes over the file older versions kept them in.
+fn NewConfigWith(settings appcore.Settings, legacyFile Option<String>) Config {
     const made = freshConfig()
-    made.SetSettings(appcore.NewSettings("dev.sinty.authenticator"))
+    made.SetSettings(settings)
     made.Migrate(cells.Or(legacyFile, values.JoinPath([values.UserConfigDirectory(), "singularity", "authenticator.json"])))
     made
 }
@@ -193,29 +189,20 @@ struct AccountStore implements cells.Handle<AccountStore> {
     fn Load(self) void {
         self.Items().Clear()
         if !values.FileExists(self.Path()) return
-        var failure Option<values.Fault> = .None
-        while true {
-            const parser = jsondoc.NewParser()
-            const got = parser.LoadFromFile(self.Path()) else fault {
-                failure = .Some(fault)
-                break
+        const parser = jsondoc.NewParser()
+        match parser.LoadFromFile(self.Path()) {
+            Ok(_): {}
+            Err(problem): {
+                values.Warn("authenticator: " + problem.Message)
+                return
             }
-            const root = parser.GetRoot()
-            if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return
-            for node in root.GetArray().GetElements().Items() {
-                if node.GetNodeType() != jsondoc.NodeType.Object continue
-                const a = AccountFromMetaJson(node.GetObject())
-                if !a.IsNull() {
-                    self.Items().Add(a.Clone())
-                }
-            }
-            break
         }
-        match failure {
-            Some(e): {
-                values.Warn("authenticator: " + e.Message)
-            }
-            None: {}
+        const root = parser.GetRoot()
+        if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return
+        for node in root.GetArray().GetElements().Items() {
+            if node.GetNodeType() != jsondoc.NodeType.Object continue
+            const a = AccountFromMetaJson(node.GetObject())
+            if !a.IsNull() { self.Items().Add(a) }
         }
     }
 
@@ -229,22 +216,10 @@ struct AccountStore implements cells.Handle<AccountStore> {
         const gen = jsondoc.NewGenerator()
         gen.SetPretty(true)
         gen.SetRoot(root)
-        var failure Option<values.Fault> = .None
-        while true {
-            discard values.MakeDirectories(values.DirectoryName(self.Path()))
-            const done = values.WriteFile(self.Path(), values.OctetsOfText(gen.ToData())) else fault {
-                failure = .Some(fault)
-                break
-            }
-            discard done
-            discard gio.Chmod(self.Path(), 384)
-            break
-        }
-        match failure {
-            Some(e): {
-                values.Warn("authenticator: " + e.Message)
-            }
-            None: {}
+        discard gio.MkdirWithParents(values.DirectoryName(self.Path()), 448)
+        match values.WriteFile(self.Path(), values.OctetsOfText(gen.ToData())) {
+            Ok(_): { discard gio.Chmod(self.Path(), 384) }
+            Err(problem): values.Warn("authenticator: " + problem.Message)
         }
         self.EmitChanged()
     }
@@ -319,18 +294,14 @@ struct AccountStore implements cells.Handle<AccountStore> {
     }
 
     fn UnlockSecrets(self) Result<bool, values.Fault> {
-        var holds = self.Items().Size() > 0
-        if holds {
-            const got = UnlockDefault() else fault { return .Err(fault) }
-            holds = !got
-        }
-        if holds {
-            return .Err(values.NewFault("Singularity.Apps.Authenticator.KeyringError.LOCKED", Tr("The keyring is locked.")))
+        if self.Items().Size() > 0 {
+            const open = KeyringUnlockDefault() else fault { return .Err(fault) }
+            if !open return .Err(keyringFault("LOCKED", Tr("The keyring is locked.")))
         }
         for a in self.Items().Items() {
-            const got2 = Lookup(a.IdValue()) else fault { return .Err(fault) }
-            const s = cells.CopyOption(got2)
-            a.SetSecret(cells.Or(s, ""))
+            const got2 = KeyringLookup(a.IdValue()) else fault { return .Err(fault) }
+            const s = got2
+            a.SetSecret(cells.OrEmpty(s))
             a.SetSecretMissing(s.IsNone() || Base32Decode(cells.OrEmpty(s)).IsNull())
         }
         self.EmitChanged()
@@ -351,7 +322,7 @@ struct AccountStore implements cells.Handle<AccountStore> {
         if a.Added() == 0 {
             a.SetAdded(platform.DateTimeNowUtc().ToUnix())
         }
-        const done = Store(a) else fault { return .Err(fault) }
+        const done = KeyringStore(a) else fault { return .Err(fault) }
         discard done
         a.SetSecretMissing(false)
         var i = 0
@@ -369,6 +340,7 @@ struct AccountStore implements cells.Handle<AccountStore> {
     }
 
     fn UpdateMeta(self, a Account) void {
+        discard a
         self.Save()
     }
 
@@ -382,7 +354,7 @@ struct AccountStore implements cells.Handle<AccountStore> {
             i += 1
         }
         self.Save()
-        Remove(a.IdValue())
+        KeyringRemove(a.IdValue())
     }
 }
 

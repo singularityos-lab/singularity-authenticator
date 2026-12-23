@@ -1,7 +1,6 @@
 package main
 
 import sinty.cells
-import sinty.i18n
 import sinty.values
 import std.format
 
@@ -18,12 +17,12 @@ fn Pbkdf2Derive(algorithm Algorithm, password values.Octets, salt values.Octets,
         first.Set(salt.Size() + 2, values.ByteOfI32((i >> 8) & 0xff))
         first.Set(salt.Size() + 3, values.ByteOfI32(i & 0xff))
         var u = Hmac(algorithm, password, first)
-        const t = u.Copy()
+        const total = u.Copy()
         var j u32 = 1
         while j < iterations {
             u = Hmac(algorithm, password, u)
             for k in range(0, hlen, 1) {
-                t.Set(k, values.ByteOfI32(i32.From(t.At(k)) ^ i32.From(u.At(k))))
+                total.Set(k, values.ByteOfI32(i32.From(total.At(k)) ^ i32.From(u.At(k))))
             }
             j = values.AddU32(j, 1)
         }
@@ -31,41 +30,26 @@ fn Pbkdf2Derive(algorithm Algorithm, password values.Octets, salt values.Octets,
         while k < hlen && pos < length {
             const before = pos
             pos += 1
-            result.Set(before, t.At(k))
+            result.Set(before, total.At(k))
             k += 1
         }
     }
-    return result.Copy()
+    result
 }
 
-fn Pbkdf2ToHex(data values.Octets) String {
-    const sb = cells.NewWriter()
-    for b in data.Items() {
-        sb.Append(values.Hex(u64.From(b), 2))
-    }
-    return sb.Text()
+fn PasswordHashIterations() u32 { 120000 }
+
+/// Hashes a password for the lock with a fresh salt.
+fn PasswordHashCreate(password String, iterations u32) String {
+    const salt = RandomOctets(16)
+    const secret = values.OctetsOfText(password)
+    const key = Pbkdf2Derive(Algorithm.Sha256, secret, salt, iterations, 32)
+    Wipe(secret)
+    "pbkdf2-sha256$" + format.U32(iterations) + "$" + values.EncodeBase64(salt) + "$" + values.EncodeBase64(key)
 }
 
-fn Iterations() u32 { 120000 }
-
-fn Create(password String, iterations u32) String {
-    const salt = PasswordHashRandomBytes(16)
-    const key = Pbkdf2Derive(Algorithm.Sha256, values.OctetsOfText(password), salt, iterations, 32)
-    return "pbkdf2-sha256$" + format.U32(iterations) + "$" + values.EncodeBase64(salt) + "$" + values.EncodeBase64(key)
-}
-
-fn PasswordHashRandomBytes(n i32) values.Octets {
-    const buf = values.NewOctets(n)
-    const f = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:45", "function GLib.FileStream.open")
-    if f.IsNull() || unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:46", "call GLib.FileStream.read on GLib.FileStream?") != values.UlongOfI32(n) {
-        for i in range(0, n, 1) {
-            buf.Set(i, values.ByteOfI32(values.RandomBetween(0, 256)))
-        }
-    }
-    return buf.Copy()
-}
-
-fn Verify(password String, stored String) bool {
+/// Compares a password with a stored hash in constant time.
+fn PasswordHashVerify(password String, stored String) bool {
     const parts = cells.Split(stored, "$", 0)
     if parts.Size() != 4 || parts.At(0) != "pbkdf2-sha256" return false
     var iterations u64 = 0
@@ -73,7 +57,9 @@ fn Verify(password String, stored String) bool {
     const salt = values.DecodeBase64(parts.At(2))
     const expected = values.DecodeBase64(parts.At(3))
     if expected.Size() == 0 return false
-    const key = Pbkdf2Derive(Algorithm.Sha256, values.OctetsOfText(password), salt, values.UintOfU64(iterations), expected.Size())
+    const secret = values.OctetsOfText(password)
+    const key = Pbkdf2Derive(Algorithm.Sha256, secret, salt, values.UintOfU64(iterations), expected.Size())
+    Wipe(secret)
     var diff u8 = 0
     for i in range(0, expected.Size(), 1) {
         diff = values.ByteOfI32(i32.From(diff) | (i32.From(key.At(i)) ^ i32.From(expected.At(i))))
@@ -81,192 +67,3 @@ fn Verify(password String, stored String) bool {
     return i32.From(diff) == 0
 }
 
-fn AccountSchema() String {
-    return "dev.sinty.authenticator"
-}
-
-fn LockSchema() String {
-    return "dev.sinty.authenticator.lock"
-}
-
-fn Wrap(e values.Fault) values.Fault {
-    if e.Matches("GLib.IOError.CANCELLED") return e.Clone()
-    if e.Matches("GLib.DBusError.SERVICE_UNKNOWN") || e.Matches("GLib.DBusError.NAME_HAS_NO_OWNER") || e.Matches("GLib.DBusError.SPAWN_EXEC_FAILED") || e.Matches("GLib.DBusError.SPAWN_SERVICE_NOT_FOUND") return values.NewFault("Singularity.Apps.Authenticator.KeyringError.UNAVAILABLE", Tr("The system keyring is not running."))
-    if cells.IsText(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:89", "function Secret.Error.get_quark"), e.Domain) && e.Code.Same(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:89", "enum value Secret.Error.IS_LOCKED")) return values.NewFault("Singularity.Apps.Authenticator.KeyringError.LOCKED", Tr("The keyring is locked."))
-    return values.NewFault("Singularity.Apps.Authenticator.KeyringError.FAILED", e.Message)
-}
-
-fn Check() Result<bool, values.Fault> {
-    var failure Option<values.Fault> = .None
-    while true {
-        break
-    }
-    match failure {
-        Some(e): {
-            return .Err(Wrap(e))
-        }
-        None: {}
-    }
-    .Ok(true)
-}
-
-fn Lookup(id String) Result<Option<String>, values.Fault> {
-    var failure Option<values.Fault> = .None
-    while true {
-        return .Ok(.Some(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:103", "function Secret.password_lookup")))
-    }
-    match failure {
-        Some(e): {
-            return .Err(Wrap(e))
-        }
-        None: {}
-    }
-    panic("not reached")
-}
-
-fn Store(a Account) Result<bool, values.Fault> {
-    const label = i18n.Fill2(Tr("Authenticator: %s (%s)"), a.Title(), a.Subtitle()) if a.Subtitle() != "" else i18n.Fill1(Tr("Authenticator: %s"), a.Title())
-    var failure Option<values.Fault> = .None
-    while true {
-        const ok = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:112", "function Secret.password_store")
-        if !ok {
-            failure = .Some(values.NewFault("Singularity.Apps.Authenticator.KeyringError.FAILED", Tr("The keyring rejected the secret.")))
-            break
-        }
-        break
-    }
-    match failure {
-        Some(e): {
-            return .Err(Wrap(e))
-        }
-        None: {}
-    }
-    .Ok(true)
-}
-
-fn Remove(id String) void {
-    var failure Option<values.Fault> = .None
-    while true {
-        unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:121", "function Secret.password_clear")
-        break
-    }
-    match failure {
-        Some(e): {
-            values.Warn("authenticator: " + e.Message)
-        }
-        None: {}
-    }
-}
-
-fn LookupLock() Result<Option<String>, values.Fault> {
-    const got = UnlockDefault() else fault { return .Err(fault) }
-    if !got {
-        return .Err(values.NewFault("Singularity.Apps.Authenticator.KeyringError.LOCKED", Tr("The keyring is locked.")))
-    }
-    var failure Option<values.Fault> = .None
-    while true {
-        return .Ok(.Some(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:130", "function Secret.password_lookup")))
-    }
-    match failure {
-        Some(e): {
-            return .Err(Wrap(e))
-        }
-        None: {}
-    }
-    panic("not reached")
-}
-
-fn StoreLock(hash Option<String>) Result<bool, values.Fault> {
-    var failure Option<values.Fault> = .None
-    while true {
-        if hash.IsNone() {
-            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:139", "function Secret.password_clear")
-            return .Ok(true)
-        }
-        unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:142", "function Secret.password_store")
-        break
-    }
-    match failure {
-        Some(e): {
-            return .Err(Wrap(e))
-        }
-        None: {}
-    }
-    .Ok(true)
-}
-
-fn DefaultCollection(serviceValue bool) Result<KeyringCollection, values.Fault> {
-    const got = DefaultKeyring() else fault { return .Err(fault) }
-    return .Ok(got.Clone())
-}
-
-fn LockDefault() Result<bool, values.Fault> {
-    var failure Option<values.Fault> = .None
-    while true {
-        const serviceValue = true
-        const got = DefaultCollection(serviceValue) else fault {
-            failure = .Some(fault)
-            break
-        }
-        const collection = got.Clone()
-        if collection.IsNull() return .Ok(true)
-        const objects = cells.NewList<Unported_GLib_DBusProxy>(fn(value Unported_GLib_DBusProxy) Unported_GLib_DBusProxy { value }, fn(left Unported_GLib_DBusProxy, right Unported_GLib_DBusProxy) bool { false })
-        objects.Add(collection.Clone())
-        var locked = cells.NullList<Unported_GLib_DBusProxy>()
-        unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:160", "call Secret.Service.lock on Secret.Service")
-        break
-    }
-    match failure {
-        Some(e): {
-            return .Err(Wrap(e))
-        }
-        None: {}
-    }
-    .Ok(true)
-}
-
-fn IsOpen() bool {
-    var failure Option<values.Fault> = .None
-    while true {
-        const serviceValue = true
-        const got = DefaultCollection(serviceValue) else fault {
-            failure = .Some(fault)
-            break
-        }
-        const collection = got.Clone()
-        return !collection.IsNull() && !unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:170", "member Secret.Collection.locked of Secret.Collection?")
-    }
-    match failure {
-        Some(e): {
-            return false
-        }
-        None: {}
-    }
-    panic("not reached")
-}
-
-fn UnlockDefault() Result<bool, values.Fault> {
-    var failure Option<values.Fault> = .None
-    while true {
-        const serviceValue = true
-        const got = DefaultCollection(serviceValue) else fault {
-            failure = .Some(fault)
-            break
-        }
-        const collection = got.Clone()
-        if collection.IsNull() return .Ok(true)
-        if !unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:181", "member Secret.Collection.locked of Secret.Collection?") return .Ok(true)
-        const objects = cells.NewList<Unported_GLib_DBusProxy>(fn(value Unported_GLib_DBusProxy) Unported_GLib_DBusProxy { value }, fn(left Unported_GLib_DBusProxy, right Unported_GLib_DBusProxy) bool { false })
-        objects.Add(collection.Clone())
-        var unlocked = cells.NullList<Unported_GLib_DBusProxy>()
-        const n = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:185", "call Secret.Service.unlock on Secret.Service")
-        return .Ok(n > 0 && !unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_security:186", "member Secret.Collection.locked of Secret.Collection?"))
-    }
-    match failure {
-        Some(e): {
-            return .Err(Wrap(e))
-        }
-        None: {}
-    }
-    panic("not reached")
-}

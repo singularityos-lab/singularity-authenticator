@@ -1,0 +1,82 @@
+package main
+
+import sinty.cells
+import sinty.qr as codes
+import sinty.values
+import sit
+import std.testing
+
+fn decoded(path String) cells.List<String> { accepted<cells.List<String>>(QrDecodeFile(path)) }
+
+test "a code with a link" {
+    const found = decoded("tests/fixtures/qr_totp.png")
+    testing.Equal(found.Size(), 1)
+    same(found.At(0), "otpauth://totp/Example:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example")
+}
+
+test "a small code on a transparent ground" {
+    const found = decoded("tests/fixtures/qr_alpha.png")
+    testing.Equal(found.Size(), 1)
+    same(found.At(0), "otpauth://hotp/Bank:carol?secret=GEZDGNBVGY3TQOJQ&counter=5")
+}
+
+test "a picture without a code" {
+    testing.Equal(decoded("tests/fixtures/no_qr.png").Size(), 0)
+}
+
+test "a file that is no picture" {
+    match QrDecodeFile("tests/fixtures/uris.txt") {
+        Ok(_): panic("a text file was read as a picture")
+        Err(_): {}
+    }
+}
+
+fn readBack(code codes.Code, module i32) cells.List<String> {
+    const path = values.JoinPath([values.TemporaryDirectory(), "auth-qr-" + values.NewUuid() + ".png"])
+    testing.Assert(codes.ToSurface(code, module).WriteToPng(path))
+    const found = decoded(path)
+    discard values.RemoveFile(path)
+    found
+}
+
+test "a code made here reads back" {
+    const a = NewAccount()
+    a.SetIssuer("Example & Co")
+    a.SetName("alice@example.com")
+    a.SetSecret("JBSWY3DPEHPK3PXP")
+    a.SetAlgorithm(Algorithm.Sha256)
+    a.SetDigits(8)
+    a.SetPeriod(45)
+    const code = codes.EncodeText(a.ToUri(), .Medium, -1) else problem { panic(codes.DescribeError(problem)) }
+    const found = readBack(code, QrModuleFor(code, 320))
+    testing.Equal(found.Size(), 1)
+    same(found.At(0), a.ToUri())
+    const back = parsedUri(found.At(0))
+    testing.Assert(back.SameAs(a))
+    same(cells.OrEmpty(back.Code(1700000000)), cells.OrEmpty(a.Code(1700000000)))
+}
+
+test "a screenshot of an export" {
+    const uri = cells.Strip(fixture("migration.txt"))
+    const code = codes.EncodeText(uri, .Low, -1) else problem { panic(codes.DescribeError(problem)) }
+    const shot = sit.NewImageSurface(1280, 800)
+    const cr = sit.NewCanvas(shot)
+    const ground = sit.NewLinearGradient(0.0, 0.0, 1280.0, 800.0)
+    ground.AddColorStopRgba(0.0, 0.93, 0.94, 0.96, 1.0)
+    ground.AddColorStopRgba(1.0, 0.80, 0.83, 0.88, 1.0)
+    cr.SetSource(ground)
+    cr.Paint()
+    cr.SetSourceRgb(0.2, 0.2, 0.25)
+    cr.Rectangle(0.0, 0.0, 1280.0, 56.0)
+    cr.Fill()
+    codes.Draw(code, cr, 440.0, 200.0, 5.0)
+    shot.Flush()
+    const path = values.JoinPath([values.TemporaryDirectory(), "auth-shot-" + values.NewUuid() + ".png"])
+    testing.Assert(shot.WriteToPng(path))
+    const found = decoded(path)
+    discard values.RemoveFile(path)
+    testing.Equal(found.Size(), 1)
+    same(found.At(0), uri)
+    const result = accepted<MigrationResult>(MigrationParse(found.At(0)))
+    testing.Assert(result.base.Accounts().Size() == 3 && result.base.Skipped() == 1)
+}

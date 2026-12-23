@@ -1,451 +1,440 @@
 package main
 
-import gvariant
 import sinty
 import sinty.appcore
 import sinty.cells
+import sinty.fibers
 import sinty.i18n
-import sinty.platform
 import sinty.values
 import sit
 import std.text as strings
+import texts
 
-struct codeDockMenuData {
-    app weakAuthenticatorApp
-    search weakAuthSearch
-}
+fn appId() String { "dev.sinty.authenticator" }
 
-struct CodeDockMenu implements cells.Handle<CodeDockMenu> {
-    native Option<sinty.DockMenu>
-    cell cells.Cell<codeDockMenuData>
+/// How many favourite accounts the dock menu shows.
+fn DockFavorites() i32 { 3 }
 
-    fn Clone(self) CodeDockMenu { CodeDockMenu { native = self.native cell = self.cell.Clone() } }
+fn dockCode() u64 { 1901 }
 
-    fn Same(self, other CodeDockMenu) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn base(self) sinty.DockMenu { values.Must(self.native) }
-
-    fn App(self) AuthenticatorApp { cells.Read(self.cell, fn(data codeDockMenuData) AuthenticatorApp { data.app.Get() }) }
-
-    fn SetApp(self, value AuthenticatorApp) void { self.cell.Edit(fn(&data codeDockMenuData) void capture(value) { data.app = value.Weak() }) }
-
-    fn Search(self) AuthSearch { cells.Read(self.cell, fn(data codeDockMenuData) AuthSearch { data.search.Get() }) }
-
-    fn SetSearch(self, value AuthSearch) void { self.cell.Edit(fn(&data codeDockMenuData) void capture(value) { data.search = value.Weak() }) }
-
-    fn ReplyForItem(self, itemId String) Unported_Singularity_SearchActivationReply_ {
-        const reply = self.Search().CopyReply(itemId)
-        if reply.IsNone() {
-            self.App().RevealAccount(itemId)
-        }
-        return reply
-    }
-}
-
-fn NoCodeDockMenu() CodeDockMenu { CodeDockMenu { native = .None cell = cells.NullCell<codeDockMenuData>() } }
-
-fn codeDockMenuFields() codeDockMenuData {
-
-    codeDockMenuData {
-        app = NoAuthenticatorApp().Weak()
-        search = NoAuthSearch().Weak()
-    }
-}
-
-fn freshCodeDockMenu() CodeDockMenu {
-    const base = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_src_app.vala", "base widget Singularity.DockMenu")
-    CodeDockMenu { native = .Some(base) cell = cells.NewCell(codeDockMenuFields()) }
-}
-
-fn NewCodeDockMenu(app AuthenticatorApp, search AuthSearch) CodeDockMenu {
-    const made = freshCodeDockMenu()
-    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:10", "property app_id")
-    made.SetApp(app.Clone())
-    made.SetSearch(search.Clone())
-    made
-}
-
-struct weakAuthenticatorApp {
-    native Option<sinty.Application>
-    cell cells.Weak<authenticatorAppData>
-
-    fn Clone(self) weakAuthenticatorApp { weakAuthenticatorApp { native = self.native cell = self.cell.Clone() } }
-
-    fn Get(self) AuthenticatorApp { AuthenticatorApp { native = self.native cell = self.cell.Get() } }
-}
-
-struct authenticatorAppData {
+struct authenticatorData {
     store AccountStore
     config Config
     icons IconCache
-    search AuthSearch
-    dockMenu Option<sinty.DockMenu>
+    dock Option<sinty.DockMenu>
+    window Option<AuthenticatorWindow>
     addPending bool
 }
 
-struct AuthenticatorApp implements cells.Handle<AuthenticatorApp> {
-    native Option<sinty.Application>
-    cell cells.Cell<authenticatorAppData>
+/// The Authenticator: its accounts, settings and icons, and the window that shows them.
+struct Authenticator implements cells.Handle<Authenticator> {
+    Host sinty.AppHost
+    cell cells.Cell<authenticatorData>
 
-    fn Clone(self) AuthenticatorApp { AuthenticatorApp { native = self.native cell = self.cell.Clone() } }
+    fn Clone(self) Authenticator { Authenticator { Host = self.Host cell = self.cell.Clone() } }
 
-    fn Same(self, other AuthenticatorApp) bool { self.cell.Same(other.cell) }
+    fn Same(self, other Authenticator) bool { self.cell.Same(other.cell) }
 
     fn IsNull(self) bool { self.cell.IsNull() }
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn base(self) sinty.Application { values.Must(self.native) }
+    fn Store(self) AccountStore { cells.Read(self.cell, fn(data authenticatorData) AccountStore { data.store.Clone() }) }
 
-    fn Weak(self) weakAuthenticatorApp { weakAuthenticatorApp { native = self.native cell = self.cell.Weak() } }
+    fn Config(self) Config { cells.Read(self.cell, fn(data authenticatorData) Config { data.config.Clone() }) }
 
-    fn Store(self) AccountStore { cells.Read(self.cell, fn(data authenticatorAppData) AccountStore { data.store.Clone() }) }
+    fn Icons(self) IconCache { cells.Read(self.cell, fn(data authenticatorData) IconCache { data.icons.Clone() }) }
 
-    fn SetStore(self, value AccountStore) void { self.cell.Edit(fn(&data authenticatorAppData) void capture(value) { data.store = value.Clone() }) }
-
-    fn Config(self) Config { cells.Read(self.cell, fn(data authenticatorAppData) Config { data.config.Clone() }) }
-
-    fn SetConfig(self, value Config) void { self.cell.Edit(fn(&data authenticatorAppData) void capture(value) { data.config = value.Clone() }) }
-
-    fn Icons(self) IconCache { cells.Read(self.cell, fn(data authenticatorAppData) IconCache { data.icons.Clone() }) }
-
-    fn SetIcons(self, value IconCache) void { self.cell.Edit(fn(&data authenticatorAppData) void capture(value) { data.icons = value.Clone() }) }
-
-    fn Search(self) AuthSearch { cells.Read(self.cell, fn(data authenticatorAppData) AuthSearch { data.search.Clone() }) }
-
-    fn SetSearch(self, value AuthSearch) void { self.cell.Edit(fn(&data authenticatorAppData) void capture(value) { data.search = value.Clone() }) }
-
-    fn DockMenu(self) Option<sinty.DockMenu> { cells.Read(self.cell, fn(data authenticatorAppData) Option<sinty.DockMenu> { data.dockMenu }) }
-
-    fn SetDockMenu(self, value Option<sinty.DockMenu>) void { self.cell.Edit(fn(&data authenticatorAppData) void capture(value) { data.dockMenu = value }) }
-
-    fn AddPending(self) bool { cells.Read(self.cell, fn(data authenticatorAppData) bool { data.addPending }) }
-
-    fn SetAddPending(self, value bool) void { self.cell.Edit(fn(&data authenticatorAppData) void capture(value) { data.addPending = value }) }
-
-    fn HandleLocalOptions(self, options appcore.VariantDict) i32 {
-        if !options.Contains("add-account") return -1
-        var failure Option<values.Fault> = .None
-        while true {
-            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:41", "call GLib.Application.register")
-            break
-        }
-        match failure {
-            Some(e): {
-                values.Warn("authenticator: " + e.Message)
-                return 1
-            }
-            None: {}
-        }
-        if self.base().Native.GetIsRemote() {
-            self.base().Native.ActivateAction("add-account", .None)
-            return 0
-        }
-        self.SetAddPending(true)
-        return -1
-    }
-
-    fn Startup(self) void {
-        unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:55", "emission of GLib.Application.startup")
-        self.SetConfig(NewConfig(.None))
-        self.SetStore(NewAccountStore(.None))
-        self.SetIcons(NewIconCache())
-        self.SetDockMenu(.Some(NewCodeDockMenu(self, self.Search()).base()))
-        AuthenticatorIntentsInstall(self)
-        const owner = self.Clone()
-        discard self.Store().OnChanged(fn() void capture($owner) {
-            owner.PublishDock()
+    fn Window(self) Option<AuthenticatorWindow> {
+        cells.Read(self.cell, fn(data authenticatorData) Option<AuthenticatorWindow> {
+            sinty.CloneOption<AuthenticatorWindow>(data.window, fn(window AuthenticatorWindow) AuthenticatorWindow { window.Clone() })
         })
-        self.PublishDock()
-        const provider = sit.NewCssProvider()
-        provider.LoadFromString(AuthenticatorAppCss())
-        sit.StyleContextAddProviderForDisplay(values.Must(sit.DisplayGetDefault()), provider, values.UintOfI32(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:65", "constant Sit.STYLE_PROVIDER_PRIORITY_USER") + 1))
-        const menu = sit.NewMenu()
-        const file = sit.NewMenu()
-        const f1 = sit.NewMenu()
-        f1.Append(.Some(Tr("Add Account")), .Some("win.add"))
-        f1.Append(.Some(Tr("Import…")), .Some("win.import"))
-        if Available() {
-            f1.Append(.Some(Tr("Scan QR Code from an Image…")), .Some("win.import-qr"))
-        }
-        f1.Append(.Some(Tr("Export…")), .Some("win.export"))
-        f1.Append(.Some(Tr("Back Up with a Password…")), .Some("win.backup"))
-        file.AppendSection(.None, f1)
-        const f2 = sit.NewMenu()
-        f2.Append(.Some(Tr("Change Password…")), .Some("win.change-password"))
-        f2.Append(.Some(Tr("Lock")), .Some("win.lock"))
-        file.AppendSection(.None, f2)
-        const f3 = sit.NewMenu()
-        f3.Append(.Some(Tr("Close Window")), .Some("win.close"))
-        f3.Append(.Some(Tr("Quit")), .Some("app.quit"))
-        file.AppendSection(.None, f3)
-        menu.AppendSubmenu(.Some(Tr("File")), file)
-        const editValue = sit.NewMenu()
-        const e1 = sit.NewMenu()
-        e1.Append(.Some(Tr("Find")), .Some("win.find"))
-        editValue.AppendSection(.None, e1)
-        const e2 = sit.NewMenu()
-        e2.Append(.Some(Tr("Settings")), .Some("app.settings"))
-        editValue.AppendSection(.None, e2)
-        menu.AppendSubmenu(.Some(Tr("Edit")), editValue)
-        const viewValue = sit.NewMenu()
-        const v1 = sit.NewMenu()
-        v1.Append(.Some(Tr("All Accounts")), .Some("win.tag-all"))
-        v1.Append(.Some(Tr("Next Tag")), .Some("win.tag-next"))
-        v1.Append(.Some(Tr("Previous Tag")), .Some("win.tag-previous"))
-        viewValue.AppendSection(.None, v1)
-        const v2 = sit.NewMenu()
-        v2.Append(.Some(Tr("Reload Provider Icons")), .Some("win.refresh-icons"))
-        viewValue.AppendSection(.None, v2)
-        menu.AppendSubmenu(.Some(Tr("View")), viewValue)
-        self.base().SetMenubar(menu)
-        const quit = sit.NewSimpleAction("quit", .None)
-        const owner2 = self.Clone()
-        const chosen = fn(parameter appcore.Variant) void capture($owner2) {
-            for w in unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:105", "call GLib.List.copy on #collections.List<sit.Window>").Items() {
-                w.Close()
-            }
-        }
-        discard quit.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
-        self.base().AddAction(quit)
-        const settingsAction = sit.NewSimpleAction("settings", .None)
-        const chosen2 = fn(parameter appcore.Variant) void {
-            var failure Option<values.Fault> = .None
-            while true {
-                const shell = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:111", "function GLib.Bus.get_proxy_sync")
-                unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:112", "call Singularity.Shell.ShellService.open_app_settings on Singularity.Shell.ShellService?")
-                break
-            }
-            match failure {
-                Some(e): {
-                    values.Warn("Failed to open settings: " + e.Message)
-                }
-                None: {}
-            }
-        }
-        discard settingsAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
-        self.base().AddAction(settingsAction)
-        const addAccount = sit.NewSimpleAction("add-account", .None)
-        const owner3 = self.Clone()
-        const chosen3 = fn(parameter appcore.Variant) void capture($owner3) {
-            const w = owner3.MainWindow()
-            w.base().Present()
-            w.AddWhenReady()
-        }
-        discard addAccount.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantFrom(value)) })
-        self.base().AddAction(addAccount)
-        self.base().SetAccelsForAction("app.quit", ["<Control>q"])
-        self.base().SetAccelsForAction("win.add", ["<Control>n"])
-        self.base().SetAccelsForAction("win.import", ["<Control>o"])
-        self.base().SetAccelsForAction("win.export", ["<Control>s"])
-        self.base().SetAccelsForAction("win.backup", ["<Control><Shift>s"])
-        self.base().SetAccelsForAction("win.tag-all", ["<Control>0"])
-        self.base().SetAccelsForAction("win.tag-next", ["<Control>Page_Down"])
-        self.base().SetAccelsForAction("win.tag-previous", ["<Control>Page_Up"])
-        self.base().SetAccelsForAction("win.find", ["<Control>f"])
-        self.base().SetAccelsForAction("win.lock", ["<Control>l"])
-        self.base().SetAccelsForAction("win.close", ["<Control>w"])
-        self.base().SetAccelsForAction("app.settings", ["<Control>comma"])
     }
 
-    fn BuildPlan(self, request sinty.StartupRequest) sinty.StartupPlan {
-        const plan = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:140", "NewStartupPlan wants kind StartupPlanKind")
-        plan.Version = "authenticator-1"
-        if request.Kind == sinty.StartupRequestKind.Service {
-            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:143", "call Singularity.Startup.Task.reaches on Singularity.Startup.Task")
-            return plan
-        }
-        const shell = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:149", "call Singularity.Startup.Task.reaches on Singularity.Startup.Task")
-        if request.Kind == sinty.StartupRequestKind.Open {
-            const files = request.Files()
-            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:154", "call Singularity.Startup.Task.reaches on Singularity.Startup.Task")
-        } else {
-            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:159", "call Singularity.Startup.Task.reaches on Singularity.Startup.Task")
-        }
-        return plan
+    /// Forgets a window that closed.
+    fn ForgetWindow(self) void { self.cell.Edit(fn(&data authenticatorData) void { data.window = .None }) }
+
+    fn openWindow(self) AuthenticatorWindow {
+        const window = NewAuthenticatorWindow(self)
+        const kept = window.Clone()
+        self.cell.Edit(fn(&data authenticatorData) void capture(kept) { data.window = .Some(kept.Clone()) })
+        window
     }
 
-    fn HandleRequest(self, request sinty.StartupRequest) void {
-        if request.Kind == sinty.StartupRequestKind.Open {
-            self.OpenFiles(self.PresentWindow(), request.Files())
-        } else {
-            discard self.ShowWindow()
-        }
+    fn mainWindow(self) AuthenticatorWindow {
+        const window = self.Window() else { self.openWindow() }
+        window
     }
 
+    /// Brings the window up, creating it when there is none.
     fn PresentWindow(self) AuthenticatorWindow {
-        const w = self.MainWindow()
-        w.base().Present()
-        return w
+        const window = self.mainWindow()
+        window.base.Present()
+        window
     }
 
-    fn ShowWindow(self) AuthenticatorWindow {
-        const w = self.PresentWindow()
-        if self.AddPending() {
-            self.SetAddPending(false)
-            w.AddWhenReady()
-        }
-        return w
+    /// Asks for a new account as soon as a window is up.
+    fn AskForAccount(self) void { self.cell.Edit(fn(&data authenticatorData) void { data.addPending = true }) }
+
+    /// Shows the window as a plain start does.
+    fn Activate(self) void {
+        const window = self.PresentWindow()
+        const pending = self.cell.Edit(fn(&data authenticatorData) bool {
+            const asked = data.addPending
+            data.addPending = false
+            asked
+        })
+        if pending { window.AddWhenReady() }
     }
 
-    fn OpenFiles(self, w AuthenticatorWindow, files cells.List<platform.File>) void {
-        for file in files.Items() {
-            const uri = file.GetUri()
-            if !strings.StartsWith(uri, "otpauth://") continue
-            var failure Option<values.Fault> = .None
-            while true {
-                const got = AccountParseUri(uri) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                w.AddPrefilledWhenReady(got)
-                break
+    /// Opens the first setup link of a request.
+    fn OpenLinks(self, uris texts.List) void {
+        const window = self.PresentWindow()
+        var at = 0
+        while at < uris.Len() {
+            const uri = uris.At(at)
+            at += 1
+            if !strings.StartsWith(uri, "otpauth://") { continue }
+            match AccountParseUri(uri) {
+                Ok(account): { window.AddPrefilledWhenReady(account) }
+                Err(problem): { values.Warn("authenticator: " + problem.Message) }
             }
-            match failure {
-                Some(raised): {
-                    if raised.Matches("Singularity.Apps.Authenticator.AccountError") {
-                        const e = raised.Clone()
-                        values.Warn("authenticator: " + e.Message)
-                    } else {
-                    }
-                }
+            return
+        }
+    }
+
+    /// Shows an account in the window, over the window of another program when it is behind.
+    fn RevealAccount(self, id String) void {
+        const window = self.mainWindow()
+        const native = window.base.Window
+        if native.GetMapped() && !native.IsActive() { native.SetVisible(false) }
+        window.base.Present()
+        window.RevealWhenReady(id)
+    }
+
+    /// Tells whether a window shows the codes.
+    fn WindowUnlocked(self) bool {
+        const window = self.Window() else { return false }
+        window.SecretsReady()
+    }
+
+    fn publishDock(self) void {
+        const favorites = cells.Handles<Account>()
+        for account in self.Store().Sorted().Items() {
+            if account.Favorite() && favorites.Size() < DockFavorites() { favorites.Add(account.Clone()) }
+        }
+        self.cell.Edit(fn(&data authenticatorData) void capture(favorites) {
+            match data.dock {
+                Some(menu): { fillDock(&menu, favorites) }
                 None: {}
             }
-            break
-        }
-    }
-
-    fn RevealAccount(self, id String) void {
-        const w = self.MainWindow()
-        if w.base().Window.GetMapped() && !w.base().Window.IsActive() {
-            w.base().Window.SetVisible(false)
-        }
-        w.base().Present()
-        w.RevealWhenReady(id)
-    }
-
-    fn MainWindow(self) AuthenticatorWindow {
-        const found = self.base().Native.GetWindows()
-        const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value })
-        for at in range(0, found.Len()) {
-            const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
-            each.Add(taken)
-        }
-        for w in each.Items() {
-            if !AuthenticatorWindowOf(.Some(w)).IsNull() return AuthenticatorWindowOf(.Some(w))
-        }
-        return NewAuthenticatorWindow(self)
-    }
-
-    fn SaveModel(self) appcore.Variant {
-        return appcore.NewVariantDict(appcore.NoVariant()).End()
-    }
-
-    fn RestoreModel(self, model appcore.Variant) Result<bool, values.Fault> {
-        .Ok(true)
-    }
-
-    fn WindowKind(self, w sit.Window) String {
-        return "accounts" if !AuthenticatorWindowOf(.Some(w)).IsNull() else ""
-    }
-
-    fn SaveWindow(self, w sit.Window) appcore.Variant {
-        return AuthenticatorWindowOf(.Some(w)).SaveMigration()
-    }
-
-    fn RebuildWindow(self, kind String, data appcore.Variant) Result<Option<sit.Window>, values.Fault> {
-        if kind != "accounts" return .Ok(.None)
-        for old in unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:228", "call GLib.List.copy on #collections.List<sit.Window>").Items() {
-            if !AuthenticatorWindowOf(.Some(old)).IsNull() {
-                old.Destroy()
-            }
-        }
-        const w = NewAuthenticatorWindow(self)
-        w.RestoreMigration(data)
-        return .Ok(.Some(w.base().Window))
-    }
-
-    fn WindowUnlocked(self) bool {
-        const found = self.base().Native.GetWindows()
-        const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value })
-        for at in range(0, found.Len()) {
-            const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
-            each.Add(taken)
-        }
-        for w in each.Items() {
-            const aw = AuthenticatorWindowOf(.Some(w))
-            if !aw.IsNull() && aw.SecretsReady() return true
-        }
-        return false
-    }
-
-    fn PublishDock(self) void {
-        if self.DockMenu().IsNone() return
-        values.Must(self.DockMenu()).Clear()
-        var shown = 0
-        for a in self.Store().Sorted().Items() {
-            if !a.Favorite() || shown >= AuthenticatorAppDockFavorites() continue
-            const sub = a.Subtitle()
-            const name = a.Title() + " (" + sub + ")" if sub != "" else a.Title()
-            values.Must(self.DockMenu()).AddReplyItem(a.IdValue(), i18n.Fill1(Tr("Code for %s"), name), "edit-copy-symbolic")
-            shown += 1
-        }
-        if shown > 0 {
-            values.Must(self.DockMenu()).Publish()
-        } else {
-            values.Must(self.DockMenu()).Unpublish()
-        }
+        })
     }
 }
 
-fn NoAuthenticatorApp() AuthenticatorApp { AuthenticatorApp { native = .None cell = cells.NullCell<authenticatorAppData>() } }
-
-fn authenticatorAppFields() authenticatorAppData {
-
-    authenticatorAppData {
-        store = NoAccountStore()
-        config = NoConfig()
-        icons = NoIconCache()
-        search = NoAuthSearch()
-        dockMenu = .None
-        addPending = false
+fn fillDock(&menu sinty.DockMenu, favorites cells.List<Account>) void {
+    menu.Clear()
+    for account in favorites.Items() {
+        const subtitle = account.Subtitle()
+        const title = account.Title()
+        const name = if subtitle != "" { i18n.Fill2("%s (%s)", title, subtitle) } else { title + "" }
+        menu.AddReplyItem(account.IdValue(), i18n.Fill1(Tr("Code for %s"), name), "edit-copy-symbolic")
     }
+    if favorites.Size() > 0 {
+        menu.Publish()
+        return
+    }
+    menu.Unpublish()
 }
 
-fn freshAuthenticatorApp() AuthenticatorApp {
-    const base = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_src_app.vala", "base widget Singularity.Application")
-    AuthenticatorApp { native = .Some(base) cell = cells.NewCell(authenticatorAppFields()) }
+@threadlocal
+var running Option<Authenticator> = .None
+
+fn runningApp() Option<Authenticator> {
+    running.With(fn(held Option<Authenticator>) Option<Authenticator> {
+        sinty.CloneOption<Authenticator>(held, fn(app Authenticator) Authenticator { app.Clone() })
+    })
 }
 
-fn NewAuthenticatorApp() AuthenticatorApp {
-    const made = freshAuthenticatorApp()
-    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:32", "property application_id")
-    made.base().Native.SetFlags(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:32", "enum value GLib.ApplicationFlags.HANDLES_OPEN"))
-    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:33", "call GLib.Application.add_main_option")
-    made.SetSearch(NewAuthSearch(made))
-    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:35", "call Singularity.SearchProviderService.export on Singularity.SearchProviderService")
+/// Reads the settings and the accounts of a starting program.
+fn NewAuthenticator(host sinty.AppHost) Authenticator {
+    const made = Authenticator {
+        Host = host
+        cell = cells.NewCell<authenticatorData>(authenticatorData {
+            store = NoAccountStore()
+            config = NoConfig()
+            icons = NewIconCache()
+            dock = .None
+            window = .None
+            addPending = false
+        })
+    }
+    const kept = made.Clone()
+    running.Edit(fn(&held Option<Authenticator>) void capture(kept) { held = .Some(kept.Clone()) })
     made
 }
 
-fn AuthenticatorAppDockFavorites() i32 { 3 }
-
-fn AuthenticatorAppCss() String { "\n.auth-list {\n    background: transparent;\n}\n\n.auth-list > row {\n    border-radius: 16px;\n    margin-bottom: 8px;\n    background-color: alpha(@window_fg_color, 0.04);\n    border: 1px solid alpha(@window_fg_color, 0.06);\n    transition: background-color 150ms ease;\n}\n\n.auth-list > row:hover {\n    background-color: alpha(@window_fg_color, 0.08);\n}\n\n.auth-list > row:focus-visible {\n    outline: 2px solid alpha(@accent_bg_color, 0.7);\n    outline-offset: -2px;\n}\n\n.auth-code {\n    font-family: monospace;\n    font-size: 24px;\n    font-weight: 700;\n    letter-spacing: 1px;\n    color: @accent_color;\n}\n\n.auth-code.error {\n    font-family: inherit;\n    font-size: 13px;\n    font-weight: 400;\n    letter-spacing: 0;\n    color: @error_color;\n}\n\n.auth-ring {\n    color: @accent_color;\n    font-size: 11px;\n}\n" }
-
-fn Main(args cells.List<String>) i32 {
-    values.UseLocale()
-    var localeDir = "/usr/share/locale"
-    var failure Option<values.Fault> = .None
-    while true {
-        const exe = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:308", "function GLib.FileUtils.read_link")
-        localeDir = values.JoinPath([values.DirectoryName(values.DirectoryName(exe)), "share", "locale"])
-        break
+fn answerPick(app Authenticator, pick sinty.DockPick) void {
+    const code = FreshCode(app, pick.Id) else {
+        app.RevealAccount(pick.Id)
+        pick.Done()
+        return
     }
-    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:312", "function GLib.Intl.bindtextdomain")
-    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:313", "function GLib.Intl.bind_textdomain_codeset")
-    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_app:314", "function GLib.Intl.textdomain")
-    return NewAuthenticatorApp().base().Native.Run(args.Clone())
+    pick.Copy(code, true, ClearSeconds())
+}
+
+fn windowData(value appcore.Variant) sinty.Variant {
+    match sinty.VariantFromFoundation(value.Value()) {
+        Some(converted): converted
+        None: emptyModel()
+    }
+}
+
+fn emptyModel() sinty.Variant {
+    var data = sinty.NewVariantBuilder("a{sv}")
+    data.End()
+}
+
+fn mainMenu() sit.Menu {
+    const menu = sit.NewMenu()
+    const files = sit.NewMenu()
+    const adding = sit.NewMenu()
+    adding.Append(.Some(Tr("Add Account")), .Some("win.add"))
+    adding.Append(.Some(Tr("Import…")), .Some("win.import"))
+    if QrAvailable() { adding.Append(.Some(Tr("Scan QR Code from an Image…")), .Some("win.import-qr")) }
+    adding.Append(.Some(Tr("Export…")), .Some("win.export"))
+    adding.Append(.Some(Tr("Back Up with a Password…")), .Some("win.backup"))
+    files.AppendSection(.None, adding)
+    files.AppendSection(.None, sinty.MenuOf([
+        sinty.NewMenuLine(Tr("Change Password…"), "win.change-password"),
+        sinty.NewMenuLine(Tr("Lock"), "win.lock")
+    ]))
+    files.AppendSection(.None, sinty.MenuOf([
+        sinty.NewMenuLine(Tr("Close Window"), "win.close"),
+        sinty.NewMenuLine(Tr("Quit"), "app.quit")
+    ]))
+    menu.AppendSubmenu(.Some(Tr("File")), files)
+    const editing = sit.NewMenu()
+    editing.AppendSection(.None, sinty.MenuOf([sinty.NewMenuLine(Tr("Find"), "win.find")]))
+    editing.AppendSection(.None, sinty.MenuOf([sinty.NewMenuLine(Tr("Settings"), "app.settings")]))
+    menu.AppendSubmenu(.Some(Tr("Edit")), editing)
+    const viewing = sit.NewMenu()
+    viewing.AppendSection(.None, sinty.MenuOf([
+        sinty.NewMenuLine(Tr("All Accounts"), "win.tag-all"),
+        sinty.NewMenuLine(Tr("Next Tag"), "win.tag-next"),
+        sinty.NewMenuLine(Tr("Previous Tag"), "win.tag-previous")
+    ]))
+    viewing.AppendSection(.None, sinty.MenuOf([sinty.NewMenuLine(Tr("Reload Provider Icons"), "win.refresh-icons")]))
+    menu.AppendSubmenu(.Some(Tr("View")), viewing)
+    menu
+}
+
+fn authenticatorOptions() sinty.AppOptions {
+    var options = sinty.NewAppOptions("singularity-authenticator")
+    options.Add("add-account", "", Tr("Add a new account"), "")
+    options
+}
+
+/// The Authenticator as the desktop starts, moves and searches it.
+struct authenticatorProgram implements sinty.AppState<authenticatorProgram> {
+    host sinty.AppHost
+    app Authenticator
+
+    fn Startup(&self, host sinty.AppHost) void {
+        const app = self.app.Clone()
+        var dock Option<sinty.DockMenu> = .None
+        match sinty.SessionBus() {
+            Ok(bus): { dock = .Some(sinty.NewDockMenu(bus, appId(), host.Emitter(), dockCode())) }
+            Err(problem): { values.Warn("authenticator: " + problem) }
+        }
+        const config = NewConfig(.None)
+        const store = NewAccountStore(.None)
+        app.cell.Edit(fn(&data authenticatorData) void capture(config, store, &dock) {
+            data.config = config.Clone()
+            data.store = store.Clone()
+            data.dock = replace dock with .None
+        })
+        InstallIntents(app)
+        const published = app.Clone()
+        discard store.OnChanged(fn() void capture($published) { published.publishDock() })
+        app.publishDock()
+        sinty.LoadCss(authenticatorCss())
+        host.Application.SetMenubar(mainMenu())
+        discard host.AddCommand("settings", fn() void { discard sinty.OpenAppSettings(appId()) })
+        const adding = app.Clone()
+        discard host.AddCommand("add-account", fn() void capture($adding) { adding.PresentWindow().AddWhenReady() })
+        host.Application.SetAccels("app.quit", ["<Control>q"])
+        host.Application.SetAccels("win.add", ["<Control>n"])
+        host.Application.SetAccels("win.import", ["<Control>o"])
+        host.Application.SetAccels("win.export", ["<Control>s"])
+        host.Application.SetAccels("win.backup", ["<Control><Shift>s"])
+        host.Application.SetAccels("win.tag-all", ["<Control>0"])
+        host.Application.SetAccels("win.tag-next", ["<Control>Page_Down"])
+        host.Application.SetAccels("win.tag-previous", ["<Control>Page_Up"])
+        host.Application.SetAccels("win.find", ["<Control>f"])
+        host.Application.SetAccels("win.lock", ["<Control>l"])
+        host.Application.SetAccels("win.close", ["<Control>w"])
+        host.Application.SetAccels("app.settings", ["<Control>comma"])
+    }
+
+    fn CommandLine(&self, arguments texts.List, directory String) Option<sinty.StartupRequest> {
+        const parsed = authenticatorOptions().Parse(arguments) else { return .None }
+        if parsed.Has("add-account") { self.app.AskForAccount() }
+        var plain = texts.NewList()
+        plain.Append("singularity-authenticator")
+        var at = 0
+        while at < parsed.Rest.Len() {
+            plain.Append(parsed.Rest.At(at))
+            at += 1
+        }
+        sinty.CommandLineRequest(plain, directory)
+    }
+
+    fn BuildPlan(&self, $request sinty.StartupRequest) sinty.StartupPlan<authenticatorProgram> {
+        if sinty.IsServiceRequest(request) return sinty.ServicePlan<authenticatorProgram>("authenticator-1")
+        var plan = sinty.NewStartupPlan<authenticatorProgram>(.Structured)
+        plan.Version = "authenticator-1"
+        const opening = sinty.IsOpenRequest(request)
+        var window = sinty.MainTask<authenticatorProgram>("window", .Shell, fn(&program authenticatorProgram, context sinty.StartupContext) Result<void, sinty.StartupError> capture(opening) {
+            if opening { discard program.app.PresentWindow() } else { program.app.Activate() }
+            context.SetWindow(program.host.Application.Native.GetActiveWindow())
+            .Ok
+        })
+        window.Reaches(.ShellReady)
+        if !opening {
+            window.Reaches(.ContentReady)
+            window.Reaches(.Interactive)
+            plan.Add($window)
+            return plan
+        }
+        plan.Add($window)
+        const files = request.Files()
+        var opened = sinty.MainTask<authenticatorProgram>("open-file", .Content, fn(&program authenticatorProgram, context sinty.StartupContext) Result<void, sinty.StartupError> capture($files) {
+            discard context
+            program.app.OpenLinks(files)
+            .Ok
+        })
+        opened.DependsOn("window")
+        opened.Reaches(.ContentReady)
+        opened.Reaches(.Interactive)
+        plan.Add($opened)
+        plan
+    }
+
+    fn HandleRequest(&self, $request sinty.StartupRequest) void {
+        if sinty.IsOpenRequest(request) {
+            self.app.OpenLinks(request.Files())
+            return
+        }
+        self.app.Activate()
+    }
+
+    fn HasSearch(self) bool { true }
+
+    fn Search(&self, call sinty.SearchCall) void { AnswerSearch(self.app, call) }
+
+    fn SaveModel(&self) sinty.Variant { emptyModel() }
+
+    fn RestoreModel(&self, model sinty.Variant) Result<void, sinty.MigrationError> {
+        discard model
+        .Ok
+    }
+
+    fn WindowKind(&self, window sit.Window) String {
+        const shown = self.app.Window() else { return "" }
+        if shown.IsShownBy(window) { return "accounts" }
+        ""
+    }
+
+    fn SaveWindow(&self, window sit.Window) sinty.Variant {
+        const shown = self.app.Window() else { return emptyModel() }
+        if !shown.IsShownBy(window) return emptyModel()
+        windowData(shown.SaveMigration())
+    }
+
+    fn RebuildWindow(&self, kind String, data sinty.Variant) Option<sit.Window> {
+        if kind != "accounts" return .None
+        match self.app.Window() {
+            Some(old): {
+                old.Retire()
+                old.base.Destroy()
+            }
+            None: {}
+        }
+        const window = self.app.openWindow()
+        window.RestoreMigration(appcore.VariantFromSinty(data))
+        .Some(window.base.Window)
+    }
+}
+
+fn serveDock() void {
+    const bus = sinty.SessionBus() else { return }
+    sinty.ServeDockReplies(bus, appId(), fn(pick sinty.DockPick) void {
+        const app = runningApp() else {
+            pick.Done()
+            return
+        }
+        const kept = pick.Clone()
+        app.Host.Hold()
+        fibers.Start(fn() void capture($app, $kept) {
+            answerPick(app, kept)
+            app.Host.Release()
+        })
+    }) else { return }
+}
+
+fn main(args [String]) i32 {
+    i18n.SetLocale(TextDomain(), i18n.ProgramLocaleDirectory())
+    match authenticatorOptions().Settle(args) {
+        Some(status): { return status }
+        None: {}
+    }
+    serveDock()
+    sinty.RunApp<authenticatorProgram>(appId(), "singularity-authenticator", Tr("Authenticator"), true, args, fn(host sinty.AppHost) authenticatorProgram {
+        authenticatorProgram { host = host app = NewAuthenticator(host) }
+    })
+}
+
+fn authenticatorCss() String {
+    ".auth-list {\n" +
+        "    background: transparent;\n" +
+        "}\n" +
+        "\n" +
+        ".auth-list > row {\n" +
+        "    border-radius: 16px;\n" +
+        "    margin-bottom: 8px;\n" +
+        "    background-color: alpha(@window_fg_color, 0.04);\n" +
+        "    border: 1px solid alpha(@window_fg_color, 0.06);\n" +
+        "    transition: background-color 150ms ease;\n" +
+        "}\n" +
+        "\n" +
+        ".auth-list > row:hover {\n" +
+        "    background-color: alpha(@window_fg_color, 0.08);\n" +
+        "}\n" +
+        "\n" +
+        ".auth-list > row:focus-visible {\n" +
+        "    outline: 2px solid alpha(@accent_bg_color, 0.7);\n" +
+        "    outline-offset: -2px;\n" +
+        "}\n" +
+        "\n" +
+        ".auth-code {\n" +
+        "    font-family: monospace;\n" +
+        "    font-size: 24px;\n" +
+        "    font-weight: 700;\n" +
+        "    letter-spacing: 1px;\n" +
+        "    color: @accent_color;\n" +
+        "}\n" +
+        "\n" +
+        ".auth-code.error {\n" +
+        "    font-family: inherit;\n" +
+        "    font-size: 13px;\n" +
+        "    font-weight: 400;\n" +
+        "    letter-spacing: 0;\n" +
+        "    color: @error_color;\n" +
+        "}\n" +
+        "\n" +
+        ".auth-ring {\n" +
+        "    color: @accent_color;\n" +
+        "    font-size: 11px;\n" +
+        "}\n"
 }

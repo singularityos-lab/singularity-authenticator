@@ -1,0 +1,142 @@
+package main
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.values
+import std.testing
+import std.text
+
+fn hex(source String) values.Octets {
+    const data = VaultFromHex(source)
+    if data.IsNull() { panic("not hexadecimal: " + source) }
+    data
+}
+
+fn account(issuer String, name String, secret String, tags cells.List<String>) Account {
+    const made = NewAccount()
+    made.SetIdValue(values.NewUuid())
+    made.SetIssuer(issuer)
+    made.SetName(name)
+    made.SetSecret(secret)
+    made.ApplyTags(tags)
+    made
+}
+
+test "hexadecimal both ways" {
+    same(VaultToHex(values.OctetsOfInts([0, 171, 255])), "00abff")
+    testing.Assert(VaultFromHex("00ABff").Equal(values.OctetsOfInts([0, 171, 255])))
+    testing.Assert(VaultFromHex("abc").IsNull())
+    testing.Assert(VaultFromHex("zz").IsNull())
+}
+
+test "scrypt of RFC 7914" {
+    const key = values.NewOctets(64)
+    testing.Assert(Scrypt(values.OctetsOfText("password"), values.OctetsOfText("NaCl"), 1024, 8, 16, key))
+    same(VaultToHex(key), "fdbabe1c9d3472007856e7190d01e9fe7c6ad7cbc8237830e77376634b3731622eaf30d92e22a3886ff109279d9830dac727afb94a83ee6d8360cbdfa2cc0640")
+    testing.Assert(Scrypt(values.OctetsOfText("pleaseletmein"), values.OctetsOfText("SodiumChloride"), 16384, 8, 1, key))
+    same(VaultToHex(key), "7023bdcb3afd7348461c06cd81fd38ebfda8fbba904f8e3ea9b543f6545da1f2d5432955613f0fcf62d49705242a9af9e61e85dc0d651e40dfcf017b45575887")
+    testing.Assert(!Scrypt(values.OctetsOfText("x"), values.OctetsOfText("y"), 1000, 8, 1, key))
+    testing.Assert(!Scrypt(values.OctetsOfText("x"), values.OctetsOfText("y"), 1024, 16, 1, key))
+}
+
+test "AES-GCM of NIST" {
+    const key = hex("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308")
+    const nonce = hex("cafebabefacedbaddecaf888")
+    const plain = hex("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255")
+    const tag = values.NewOctets(16)
+    const cipher = accepted<values.Octets>(VaultEncrypt(key, nonce, plain, tag))
+    same(VaultToHex(cipher), "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662898015ad")
+    same(VaultToHex(tag), "b094dac5d93471bdec1a502270e3cc6c")
+    testing.Assert(VaultDecrypt(key, nonce, cipher, tag).Equal(plain))
+    const before = cipher.At(5)
+    cipher.Set(5, before ^ 1)
+    testing.Assert(VaultDecrypt(key, nonce, cipher, tag).IsNull())
+    const rejected = values.OctetsOfText("0123456789012345678901234567890123456789012345678901234567890123")
+    testing.Assert(!OpenGcm(key, nonce, cipher, tag, rejected))
+    testing.Assert(rejected.Equal(values.NewOctets(64)))
+    cipher.Set(5, before)
+    tag.Set(0, tag.At(0) ^ 1)
+    testing.Assert(VaultDecrypt(key, nonce, cipher, tag).IsNull())
+}
+
+test "wiping leaves only zeros" {
+    const secret = values.OctetsOfText("correct horse")
+    const other = secret.Clone()
+    Wipe(secret)
+    testing.Assert(other.Equal(values.NewOctets(13)))
+    Wipe(values.NoOctets())
+}
+
+test "an encrypted backup of Aegis" {
+    const result = accepted<ImportResult>(ParseAegisEncrypted(fixture("aegis_vault.json"), "correct horse"))
+    same(result.Format(), "Aegis")
+    testing.Equal(result.Accounts().Size(), 3)
+    testing.Equal(result.Skipped(), 1)
+    const first = result.Accounts().At(0)
+    testing.Assert(first.Issuer() == "GitHub" && first.Name() == "alice@example.com" && first.Secret() == "JBSWY3DPEHPK3PXP")
+    same(first.TagsText(), "Work, Personal")
+    const bank = result.Accounts().At(1)
+    testing.Assert(bank.Kind() == Kind.Hotp && bank.Counter() == 7 && bank.Algorithm() == Algorithm.Sha256 && bank.Digits() == 8)
+    same(bank.TagsText(), "Personal")
+    const steam = result.Accounts().At(2)
+    testing.Assert(steam.Kind() == Kind.Steam)
+    same(steam.TagsText(), "Games")
+}
+
+test "an encrypted backup asks for its password" {
+    refused<ImportResult>(TransferParse(fixture("aegis_vault.json")), "AccountError.ENCRYPTED")
+    refused<ImportResult>(ParseAegisEncrypted(fixture("aegis_vault.json"), "correct hors"), "VaultError.WRONG_PASSWORD")
+    refused<ImportResult>(ParseAegisEncrypted(fixture("aegis_encrypted.json"), "test"), "VaultError.WRONG_PASSWORD")
+}
+
+test "a changed backup is refused" {
+    const parser = jsondoc.NewParser()
+    discard accepted<bool>(parser.LoadFromData(fixture("aegis_vault.json")))
+    const top = parser.GetRoot().GetObject()
+    const db = values.DecodeBase64(top.GetStringMember("db"))
+    db.Set(10, db.At(10) ^ 64)
+    top.SetStringMember("db", values.EncodeBase64(db))
+    refused<ImportResult>(ParseAegisEncrypted(ToText(parser.GetRoot(), false), "correct horse"), "VaultError.INVALID")
+    refused<ImportResult>(ParseAegisEncrypted("{\"header\":{\"slots\":[]},\"db\":\"\"}", "x"), "VaultError.INVALID")
+    refused<ImportResult>(ParseAegisEncrypted("not json", "x"), "VaultError.INVALID")
+}
+
+test "backups this program cannot open" {
+    const fingerprint = "{\"version\":1,\"header\":{\"slots\":[{\"type\":2,\"uuid\":\"u\",\"key\":\"00\",\"key_params\":{\"nonce\":\"00\",\"tag\":\"00\"}}]," +
+        "\"params\":{\"nonce\":\"000000000000000000000000\",\"tag\":\"00000000000000000000000000000000\"}},\"db\":\"AAAA\"}"
+    refused<ImportResult>(ParseAegisEncrypted(fingerprint, "x"), "VaultError.UNSUPPORTED")
+    const source = fixture("aegis_vault.json")
+    refused<ImportResult>(ParseAegisEncrypted(values.Replaced(source, "\"r\": 8", "\"r\": 16"), "correct horse"), "VaultError.UNSUPPORTED")
+    refused<ImportResult>(ParseAegisEncrypted(values.Replaced(source, "\"n\": 32768", "\"n\": 1073741824"), "correct horse"), "VaultError.INVALID")
+}
+
+test "a backup made here opens here" {
+    const list = cells.Handles<Account>()
+    list.Add(account("GitHub", "alice", "JBSWY3DPEHPK3PXP", cells.TextsOf(["Work", "Code"])))
+    list.Add(account("Bank", "bob", "GEZDGNBVGY3TQOJQ", cells.TextsOf(["work"])))
+    const hotp = account("Mail", "carol", "MFRGGZDFMZTWQ2LK", cells.Texts())
+    hotp.SetKind(Kind.Hotp)
+    hotp.SetCounter(17)
+    hotp.SetDigits(7)
+    list.Add(hotp)
+    const sealed = accepted<String>(ExportAegisEncrypted(list, "hunter2 hunter2", 1024))
+    testing.Assert(!text.Contains(sealed, "JBSWY3DPEHPK3PXP"))
+    testing.Assert(!text.Contains(sealed, "GitHub"))
+    refused<ImportResult>(TransferParse(sealed), "AccountError.ENCRYPTED")
+    const result = accepted<ImportResult>(ParseAegisEncrypted(sealed, "hunter2 hunter2"))
+    testing.Equal(result.Accounts().Size(), 3)
+    testing.Equal(result.Skipped(), 0)
+    for at in range(0, 3, 1) {
+        testing.Assert(result.Accounts().At(at).SameAs(list.At(at)))
+        same(cells.OrEmpty(result.Accounts().At(at).Code(1700000000)), cells.OrEmpty(list.At(at).Code(1700000000)))
+    }
+    same(result.Accounts().At(0).TagsText(), "Work, Code")
+    same(result.Accounts().At(1).TagsText(), "Work")
+    const mail = result.Accounts().At(2)
+    testing.Assert(mail.Counter() == 17 && mail.Digits() == 7 && mail.Tags().Size() == 0)
+    refused<ImportResult>(ParseAegisEncrypted(sealed, "hunter2"), "VaultError.WRONG_PASSWORD")
+    testing.Assert(accepted<String>(ExportAegisEncrypted(list, "hunter2 hunter2", 1024)) != sealed)
+    const plain = accepted<ImportResult>(TransferParse(ExportAegis(list)))
+    testing.Equal(plain.Accounts().Size(), 3)
+    testing.Equal(plain.Accounts().At(0).Tags().Size(), 2)
+}

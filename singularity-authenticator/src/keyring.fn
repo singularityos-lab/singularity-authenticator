@@ -1,0 +1,186 @@
+package main
+
+import sinty.fibers
+import sinty.i18n
+import sinty.keychain
+import sinty.values
+import std.text
+
+fn accountKey(id String) keychain.SecretKey { keychain.NewSecretKey("dev.sinty.authenticator", "account", id) }
+
+fn lockKey() keychain.SecretKey { keychain.NewSecretKey("dev.sinty.authenticator.lock", "purpose", "app-lock") }
+
+fn keyringFault(kind String, message String) values.Fault {
+    values.NewFault("Singularity.Apps.Authenticator.KeyringError." + kind, message)
+}
+
+/// Turns the reason of the keychain into an error of the application; call it where the reason arrives.
+fn keyringProblem(message String) values.Fault {
+    match keychain.LastFailure() {
+        Absent: keyringFault("UNAVAILABLE", Tr("The system keyring is not running."))
+        Locked: keyringFault("LOCKED", Tr("The keyring is locked."))
+        Other: keyringFault("FAILED", message)
+    }
+}
+
+/// Reaches the system keyring, starting it when needed.
+fn KeyringCheck() Result<bool, values.Fault> {
+    fibers.Await<Result<bool, values.Fault>>(fn(answer fibers.Answer<Result<bool, values.Fault>>) void {
+        const given = answer.Clone()
+        keychain.ReachKeychain(fn(result Result<void, String>) void capture($given) {
+            match result {
+                Ok: given.Give(.Ok(true))
+                Err(problem): given.Give(.Err(keyringProblem(problem)))
+            }
+        })
+    })
+}
+
+fn fetch(key keychain.SecretKey) Result<Option<String>, values.Fault> {
+    fibers.Await<Result<Option<String>, values.Fault>>(fn(answer fibers.Answer<Result<Option<String>, values.Fault>>) void capture(key) {
+        const given = answer.Clone()
+        keychain.FetchSecret(key, fn(result Result<Option<String>, String>) void capture($given) {
+            match result {
+                Ok(found): {
+                    match found {
+                        Some(secret): given.Give(.Ok(.Some(text.Copy(secret))))
+                        None: given.Give(.Ok(.None))
+                    }
+                }
+                Err(problem): given.Give(.Err(keyringProblem(problem)))
+            }
+        })
+    })
+}
+
+fn save(key keychain.SecretKey, label String, secret String) Result<bool, values.Fault> {
+    fibers.Await<Result<bool, values.Fault>>(fn(answer fibers.Answer<Result<bool, values.Fault>>) void capture(key, label, secret) {
+        const given = answer.Clone()
+        keychain.SaveSecret(key, label, secret, fn(result Result<void, String>) void capture($given) {
+            match result {
+                Ok: given.Give(.Ok(true))
+                Err(problem): given.Give(.Err(keyringProblem(problem)))
+            }
+        })
+    })
+}
+
+fn erase(key keychain.SecretKey) Result<bool, values.Fault> {
+    fibers.Await<Result<bool, values.Fault>>(fn(answer fibers.Answer<Result<bool, values.Fault>>) void capture(key) {
+        const given = answer.Clone()
+        keychain.RemoveSecret(key, fn(result Result<bool, String>) void capture($given) {
+            match result {
+                Ok(removed): given.Give(.Ok(removed))
+                Err(problem): given.Give(.Err(keyringProblem(problem)))
+            }
+        })
+    })
+}
+
+/// Reads the secret key of an account; nothing when the keyring holds none.
+fn KeyringLookup(id String) Result<Option<String>, values.Fault> { fetch(accountKey(id)) }
+
+/// Saves the secret key of an account.
+fn KeyringStore(account Account) Result<bool, values.Fault> {
+    const label = if account.Subtitle() != "" { i18n.Fill2(Tr("Authenticator: %s (%s)"), account.Title(), account.Subtitle()) } else { i18n.Fill1(Tr("Authenticator: %s"), account.Title()) }
+    save(accountKey(account.IdValue()), label, Base32Clean(account.Secret()))
+}
+
+/// Deletes the secret key of an account.
+fn KeyringRemove(id String) void {
+    match erase(accountKey(id)) {
+        Ok(_): {}
+        Err(problem): values.Warn("authenticator: " + problem.Message)
+    }
+}
+
+/// Reads the hash of the lock password, opening the keyring first.
+fn KeyringLookupLock() Result<Option<String>, values.Fault> {
+    const open = KeyringUnlockDefault() else fault { return .Err(fault) }
+    if !open return .Err(keyringFault("LOCKED", Tr("The keyring is locked.")))
+    fetch(lockKey())
+}
+
+/// Saves the hash of the lock password, or deletes it when none is given.
+fn KeyringStoreLock(hash Option<String>) Result<bool, values.Fault> {
+    match hash {
+        Some(value): save(lockKey(), Tr("Authenticator lock password"), value)
+        None: {
+            const removed = erase(lockKey()) else fault { return .Err(fault) }
+            discard removed
+            .Ok(true)
+        }
+    }
+}
+
+fn defaultCollection() Result<Option<String>, values.Fault> {
+    fibers.Await<Result<Option<String>, values.Fault>>(fn(answer fibers.Answer<Result<Option<String>, values.Fault>>) void {
+        const given = answer.Clone()
+        keychain.FindCollection("default", fn(result Result<Option<String>, String>) void capture($given) {
+            match result {
+                Ok(found): {
+                    match found {
+                        Some(path): given.Give(.Ok(.Some(text.Copy(path))))
+                        None: given.Give(.Ok(.None))
+                    }
+                }
+                Err(problem): given.Give(.Err(keyringProblem(problem)))
+            }
+        })
+    })
+}
+
+fn isLocked(collection String) Result<bool, values.Fault> {
+    fibers.Await<Result<bool, values.Fault>>(fn(answer fibers.Answer<Result<bool, values.Fault>>) void capture(collection) {
+        const given = answer.Clone()
+        keychain.CollectionLocked(collection, fn(result Result<bool, String>) void capture($given) {
+            match result {
+                Ok(locked): given.Give(.Ok(locked))
+                Err(problem): given.Give(.Err(keyringProblem(problem)))
+            }
+        })
+    })
+}
+
+/// Locks the default keyring.
+fn KeyringLockDefault() Result<bool, values.Fault> {
+    const found = defaultCollection() else fault { return .Err(fault) }
+    const collection = found else { return .Ok(true) }
+    fibers.Await<Result<bool, values.Fault>>(fn(answer fibers.Answer<Result<bool, values.Fault>>) void capture(collection) {
+        const given = answer.Clone()
+        keychain.LockObject(collection, fn(result Result<void, String>) void capture($given) {
+            match result {
+                Ok: given.Give(.Ok(true))
+                Err(problem): given.Give(.Err(keyringProblem(problem)))
+            }
+        })
+    })
+}
+
+/// Tells whether there is a default keyring and it is open.
+fn KeyringIsOpen() bool {
+    const found = defaultCollection() else { return false }
+    const collection = found else { return false }
+    const locked = isLocked(collection) else { return false }
+    !locked
+}
+
+/// Opens the default keyring, asking the user when needed; false when it stays locked.
+fn KeyringUnlockDefault() Result<bool, values.Fault> {
+    const found = defaultCollection() else fault { return .Err(fault) }
+    const collection = found else { return .Ok(true) }
+    const locked = isLocked(collection) else fault { return .Err(fault) }
+    if !locked return .Ok(true)
+    const opened = fibers.Await<Result<bool, values.Fault>>(fn(answer fibers.Answer<Result<bool, values.Fault>>) void capture(collection) {
+        const given = answer.Clone()
+        keychain.UnlockObject(collection, fn(result Result<bool, String>) void capture($given) {
+            match result {
+                Ok(done): given.Give(.Ok(done))
+                Err(problem): given.Give(.Err(keyringProblem(problem)))
+            }
+        })
+    }) else fault { return .Err(fault) }
+    if !opened return .Ok(false)
+    const still = isLocked(collection) else fault { return .Err(fault) }
+    .Ok(!still)
+}
