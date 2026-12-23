@@ -1208,7 +1208,7 @@ struct AuthenticatorWindow implements cells.Handle<AuthenticatorWindow> {
         about.SetMaxWidthChars(42)
         about.SetJustify(.Center)
         dialog.CustomArea().Append(about)
-        const kinds = sinty.NewBubbleSwitcher()
+        const kinds = sinty.NewSegmentedControl()
         kinds.AddOption("encrypted", Tr("Encrypted Backup"))
         kinds.AddOption("aegis", Tr("Aegis Backup"))
         kinds.AddOption("uri", Tr("List of Links"))

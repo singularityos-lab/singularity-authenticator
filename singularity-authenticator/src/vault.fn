@@ -144,7 +144,7 @@ fn HexMember(o jsondoc.Object, name String, length i32) Result<values.Octets, va
     if o.HasMember(name) && o.GetMember(name).GetValueKind() == jsondoc.ValueKind.Text {
         v = VaultFromHex(o.GetStringMember(name))
     }
-    if v.IsNull() || (length >= 0 && v.Size() != length) {
+    if v.IsNull() || v.Size() == 0 || (length >= 0 && v.Size() != length) {
         return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("The backup is damaged.")))
     }
     .Ok(v)
@@ -193,7 +193,7 @@ fn VaultOpen(text String, password String) Result<String, values.Fault> {
         if master.IsNull() continue
         const plain = VaultDecrypt(master, dbNonce, db, dbTag)
         Wipe(master)
-        if plain.IsNull() return .Err(vaultFault("INVALID", Tr("The backup is damaged.")))
+        if plain.IsNull() || plain.Size() == 0 return .Err(vaultFault("INVALID", Tr("The backup is damaged.")))
         const result = plain.TextAt(0, lengthOfText(plain))
         Wipe(plain)
         if !values.IsUtf8(result) return .Err(vaultFault("INVALID", Tr("The backup is damaged.")))

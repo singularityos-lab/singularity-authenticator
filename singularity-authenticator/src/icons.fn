@@ -292,7 +292,7 @@ struct ProviderAvatar implements cells.Handle<ProviderAvatar> {
             Some(texture): {
                 snapshot.AppendColor(white, x, y, side, side)
                 const pad = side * 0.14
-                snapshot.AppendScaledTexture(texture, .Good, x + pad, y + pad, side - 2.0 * pad, side - 2.0 * pad)
+                snapshot.AppendScaledTexture(texture, .Best, x + pad, y + pad, side - 2.0 * pad, side - 2.0 * pad)
             }
             None: { self.drawLetter(snapshot, x, y, side) }
         }
@@ -306,10 +306,10 @@ struct ProviderAvatar implements cells.Handle<ProviderAvatar> {
         stops.Push(sit.GradientStop { Offset = 0.0 Color = hsl(f64.From(hue), 0.62, 0.58) })
         stops.Push(sit.GradientStop { Offset = 1.0 Color = hsl(f64.From((hue + 20) % 360), 0.66, 0.44) })
         snapshot.AppendLinearGradient(x, y, side, side, x, y, x, y + side, stops)
-        snapshot.AppendCairo(x, y, side, side, fn(canvas sit.Canvas) void capture(letter, x, y, side) {
-            var layout = sit.CreateLayout(canvas)
-            layout.SetText(letter)
-            var font = sit.NewFontDescription()
+        const widget = self.Widget
+        snapshot.AppendCairo(x, y, side, side, fn(canvas sit.Canvas) void capture(widget, letter, x, y, side) {
+            var layout = widget.CreatePangoLayout(letter)
+            var font = layout.GetFontDescription()
             font.SetWeight(.Bold)
             font.SetAbsoluteSize(side * 0.46 * f64.From(sit.PangoScale()))
             layout.SetFontDescription(font)

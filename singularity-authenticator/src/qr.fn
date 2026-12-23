@@ -4,20 +4,9 @@ import sinty.cells
 import sinty.qr as codes
 import sinty.values
 import sit
-import texts
 
 /// Tells whether pictures can be searched for QR codes.
 fn QrAvailable() bool { codes.DecodeAvailable() }
-
-fn onlyQr(found texts.List) cells.List<String> {
-    const result = cells.Texts()
-    var at = 0
-    while at + 1 < found.Len() {
-        if found.At(at) == "qr" { result.Add(found.At(at + 1)) }
-        at += 2
-    }
-    result
-}
 
 /// Reads the QR codes in a picture file.
 fn QrDecodeFile(path String) Result<cells.List<String>, values.Fault> {
@@ -28,7 +17,14 @@ fn QrDecodeFile(path String) Result<cells.List<String>, values.Fault> {
     const picture = sit.DecodePicture(data.ToBytes()) else {
         return .Err(values.NewFault("Gdk.PixbufError.UNKNOWN_TYPE", Tr("Couldn't recognize the image file format.")))
     }
-    .Ok(onlyQr(codes.DecodePixels(picture.Data, picture.Width, picture.Height, picture.Stride, true, true)))
+    const found = codes.DecodeQrPixels(picture.Data, picture.Width, picture.Height, picture.Stride, true, true)
+    const result = cells.Texts()
+    var at = 0
+    while at < found.Len() {
+        result.Add(found.At(at))
+        at += 1
+    }
+    .Ok(result)
 }
 
 /// Finds the side of a module, in pixels, that makes a code as large as asked at most.
