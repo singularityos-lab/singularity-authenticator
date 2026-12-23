@@ -781,7 +781,7 @@ fn readLine(line String, result ImportResult) Result<bool, values.Fault> {
         return .Ok(true)
     }
     const account = AccountParseUri(line) else fault { return .Err(fault) }
-    result.Accounts().Add(account)
+    result.Accounts().Add($account)
     .Ok(true)
 }
 

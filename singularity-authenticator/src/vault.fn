@@ -194,7 +194,7 @@ fn VaultOpen(text String, password String) Result<String, values.Fault> {
         const plain = VaultDecrypt(master, dbNonce, db, dbTag)
         Wipe(master)
         if plain.IsNull() || plain.Size() == 0 return .Err(vaultFault("INVALID", Tr("The backup is damaged.")))
-        const result = plain.TextAt(0, lengthOfText(plain))
+        const result = values.TextFrom(plain, 0)
         Wipe(plain)
         if !values.IsUtf8(result) return .Err(vaultFault("INVALID", Tr("The backup is damaged.")))
         return .Ok(result)
@@ -203,13 +203,6 @@ fn VaultOpen(text String, password String) Result<String, values.Fault> {
         return .Err(vaultFault("UNSUPPORTED", Tr("This backup opens only with a fingerprint on its phone. Export it again from Aegis with a password.")))
     }
     .Err(vaultFault("WRONG_PASSWORD", Tr("Wrong password.")))
-}
-
-/// Counts the bytes before the first zero byte.
-fn lengthOfText(data values.Octets) i32 {
-    var length = 0
-    while length < data.Size() && data.At(length) != 0 { length += 1 }
-    length
 }
 
 /// Unwraps the key of the backup kept in a password slot; no bytes when the password does not open it.

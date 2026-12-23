@@ -38,7 +38,7 @@ extern c fn openNative(
 extern c fn randomNative(buffer *u8, length u64) i32 as vault_random
 extern c fn wipeNative(data *u8, length u64) void as vault_wipe
 
-fn sizeOf(data values.Octets) u64 {
+fn lengthOf(data values.Octets) u64 {
     const size = u64.From(data.Size()) else { panic("negative size") }
     size
 }
@@ -48,8 +48,8 @@ fn Scrypt(password values.Octets, salt values.Octets, n u64, r i32, p i32, key v
     var made = false
     // SAFETY: the buffers live across the call and carry their own lengths.
     unsafe {
-        made = scryptNative(pointerCast<*const u8>(password.Data()), sizeOf(password), pointerCast<*const u8>(salt.Data()),
-            sizeOf(salt), n, r, p, pointerCast<*u8>(key.Data()), sizeOf(key)) != 0
+        made = scryptNative(pointerCast<*const u8>(password.Data()), lengthOf(password), pointerCast<*const u8>(salt.Data()),
+            lengthOf(salt), n, r, p, pointerCast<*u8>(key.Data()), lengthOf(key)) != 0
     }
     made
 }
@@ -60,9 +60,9 @@ fn SealGcm(key values.Octets, nonce values.Octets, plain values.Octets, cipher v
     var made = false
     // SAFETY: cipher and plain have one length, checked above, and every buffer lives across the call.
     unsafe {
-        made = sealNative(pointerCast<*const u8>(key.Data()), sizeOf(key), pointerCast<*const u8>(nonce.Data()),
-            sizeOf(nonce), pointerCast<*const u8>(plain.Data()), pointerCast<*u8>(cipher.Data()), sizeOf(plain),
-            pointerCast<*u8>(tag.Data()), sizeOf(tag)) != 0
+        made = sealNative(pointerCast<*const u8>(key.Data()), lengthOf(key), pointerCast<*const u8>(nonce.Data()),
+            lengthOf(nonce), pointerCast<*const u8>(plain.Data()), pointerCast<*u8>(cipher.Data()), lengthOf(plain),
+            pointerCast<*u8>(tag.Data()), lengthOf(tag)) != 0
     }
     made
 }
@@ -73,9 +73,9 @@ fn OpenGcm(key values.Octets, nonce values.Octets, cipher values.Octets, tag val
     var opened = false
     // SAFETY: cipher and plain have one length, checked above, and every buffer lives across the call.
     unsafe {
-        opened = openNative(pointerCast<*const u8>(key.Data()), sizeOf(key), pointerCast<*const u8>(nonce.Data()),
-            sizeOf(nonce), pointerCast<*const u8>(cipher.Data()), pointerCast<*u8>(plain.Data()), sizeOf(cipher),
-            pointerCast<*const u8>(tag.Data()), sizeOf(tag)) != 0
+        opened = openNative(pointerCast<*const u8>(key.Data()), lengthOf(key), pointerCast<*const u8>(nonce.Data()),
+            lengthOf(nonce), pointerCast<*const u8>(cipher.Data()), pointerCast<*u8>(plain.Data()), lengthOf(cipher),
+            pointerCast<*const u8>(tag.Data()), lengthOf(tag)) != 0
     }
     opened
 }
@@ -85,7 +85,7 @@ fn RandomOctets(count i32) values.Octets {
     const buffer = values.NewOctets(count)
     var made = false
     // SAFETY: the buffer holds count bytes.
-    unsafe { made = randomNative(pointerCast<*u8>(buffer.Data()), sizeOf(buffer)) != 0 }
+    unsafe { made = randomNative(pointerCast<*u8>(buffer.Data()), lengthOf(buffer)) != 0 }
     if !made { panic("libgcrypt could not be initialised") }
     buffer
 }
@@ -94,5 +94,5 @@ fn RandomOctets(count i32) values.Octets {
 fn Wipe(data values.Octets) void {
     if data.IsNull() return
     // SAFETY: the buffer lives across the call.
-    unsafe { wipeNative(pointerCast<*u8>(data.Data()), sizeOf(data)) }
+    unsafe { wipeNative(pointerCast<*u8>(data.Data()), lengthOf(data)) }
 }

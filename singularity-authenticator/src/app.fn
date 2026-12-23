@@ -79,7 +79,7 @@ struct Authenticator implements cells.Handle<Authenticator> {
     /// Shows the window as a plain start does.
     fn Activate(self) void {
         const window = self.PresentWindow()
-        const pending = self.cell.Edit(fn(&data authenticatorData) bool {
+        const pending = cells.Change<authenticatorData, bool>(self.cell, fn(&data authenticatorData) bool {
             const asked = data.addPending
             data.addPending = false
             asked
@@ -124,8 +124,12 @@ struct Authenticator implements cells.Handle<Authenticator> {
             if account.Favorite() && favorites.Size() < DockFavorites() { favorites.Add(account.Clone()) }
         }
         self.cell.Edit(fn(&data authenticatorData) void capture(favorites) {
-            match data.dock {
-                Some(menu): { fillDock(&menu, favorites) }
+            match replace data.dock with .None {
+                Some(found): {
+                    var menu = $found
+                    fillDock(&menu, favorites)
+                    data.dock = .Some($menu)
+                }
                 None: {}
             }
         })
@@ -244,8 +248,8 @@ struct authenticatorProgram implements sinty.AppState<authenticatorProgram> {
         const app = self.app.Clone()
         var dock Option<sinty.DockMenu> = .None
         match sinty.SessionBus() {
-            Ok(bus): { dock = .Some(sinty.NewDockMenu(bus, appId(), host.Emitter(), dockCode())) }
-            Err(problem): { values.Warn("authenticator: " + problem) }
+            Some(bus): { dock = .Some(sinty.NewDockMenu(bus, appId(), host.Emitter(), dockCode())) }
+            None: { values.Warn("authenticator: no session bus") }
         }
         const config = NewConfig(.None)
         const store = NewAccountStore(.None)
