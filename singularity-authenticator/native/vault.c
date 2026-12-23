@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+
 #include <gcrypt.h>
 #include <pthread.h>
 #include <stdint.h>

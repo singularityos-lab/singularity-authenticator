@@ -1938,7 +1938,7 @@ fn refusedFile(message String) values.Fault { values.NewFault("Singularity.Apps.
 fn readBackup(file String) Result<String, values.Fault> {
     const data = values.ReadFile(file) else fault { return .Err(fault) }
     if data.Size() > 8 * 1024 * 1024 return .Err(refusedFile(Tr("The file is too large.")))
-    const content = data.Text()
+    const content = values.TextFrom(data, 0)
     if !values.IsUtf8(content) return .Err(refusedFile(Tr("The file is not a text file.")))
     .Ok(content)
 }
