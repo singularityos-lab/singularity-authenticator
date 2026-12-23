@@ -33,7 +33,7 @@ test "a file that is no picture" {
 
 fn readBack(code codes.Code, module i32) cells.List<String> {
     const path = values.JoinPath([values.TemporaryDirectory(), "auth-qr-" + values.NewUuid() + ".png"])
-    testing.Assert(codes.ToSurface(code, module).WriteToPng(path))
+    testing.Assert(codes.ToSurface(code, module).WritePng(path))
     const found = decoded(path)
     discard values.RemoveFile(path)
     found
@@ -72,7 +72,7 @@ test "a screenshot of an export" {
     codes.Draw(code, cr, 440.0, 200.0, 5.0)
     shot.Flush()
     const path = values.JoinPath([values.TemporaryDirectory(), "auth-shot-" + values.NewUuid() + ".png"])
-    testing.Assert(shot.WriteToPng(path))
+    testing.Assert(shot.WritePng(path))
     const found = decoded(path)
     discard values.RemoveFile(path)
     testing.Equal(found.Size(), 1)
