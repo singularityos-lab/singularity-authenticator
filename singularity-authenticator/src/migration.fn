@@ -1,0 +1,467 @@
+package main
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum WireType {
+    Varint
+    Fixed64
+    Bytes
+    Fixed32
+}
+
+methods WireType {
+    fn Value(self) i32 {
+        match self {
+            Varint: 0
+            Fixed64: 1
+            Bytes: 2
+            Fixed32: 5
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn WireTypeOf(value i32) WireType {
+    if value == 1 return WireType.Fixed64
+    if value == 2 return WireType.Bytes
+    if value == 5 return WireType.Fixed32
+    WireType.Varint
+}
+
+struct protoReaderData {
+    data values.Octets
+    pos i32
+    end i32
+}
+
+struct ProtoReader implements cells.Handle<ProtoReader> {
+    cell cells.Cell<protoReaderData>
+
+    fn Clone(self) ProtoReader { ProtoReader { cell = self.cell.Clone() } }
+
+    fn Same(self, other ProtoReader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data protoReaderData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data protoReaderData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Pos(self) i32 { cells.Read(self.cell, fn(data protoReaderData) i32 { data.pos }) }
+
+    fn SetPos(self, value i32) void { self.cell.Edit(fn(&data protoReaderData) void capture(value) { data.pos = value }) }
+
+    fn End(self) i32 { cells.Read(self.cell, fn(data protoReaderData) i32 { data.end }) }
+
+    fn SetEnd(self, value i32) void { self.cell.Edit(fn(&data protoReaderData) void capture(value) { data.end = value }) }
+
+    fn AtEnd(self) bool {
+        return self.Pos() >= self.End()
+    }
+
+    fn Varint(self) Result<u64, values.Fault> {
+        var valueValue u64 = 0
+        for shift in range(0, 64, 7) {
+            if self.Pos() >= self.End() {
+                return .Err(values.NewFault("Singularity.Apps.Authenticator.ProtoError.TRUNCATED", "varint runs past the end"))
+            }
+            const before = self.Pos()
+            self.SetPos(self.Pos() + 1)
+            const b = self.Data().At(before)
+            if shift == 63 && (i32.From(b) & 0x7e) != 0 {
+                return .Err(values.NewFault("Singularity.Apps.Authenticator.ProtoError.MALFORMED", "varint overflows 64 bits"))
+            }
+            valueValue = valueValue | values.ShlU64(values.UlongOfI32(i32.From(b) & 0x7f), values.IntOfU64(values.UlongOfI32(shift)))
+            if (i32.From(b) & 0x80) == 0 return .Ok(valueValue)
+        }
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.ProtoError.MALFORMED", "varint is longer than 10 bytes"))
+    }
+
+    fn Next(self, &field u32, &wire WireType) Result<bool, values.Fault> {
+        field = 0
+        wire = WireType.Varint
+        if self.AtEnd() return .Ok(false)
+        const got = self.Varint() else fault { return .Err(fault) }
+        const key = got
+        field = values.UintOfU64(key >> 3)
+        const typeValue = values.UintOfU64(key & 7)
+        if field == 0 || key >> 3 > 0x1fffffff {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.ProtoError.MALFORMED", "invalid field number"))
+        }
+        if typeValue != 0 && typeValue != 1 && typeValue != 2 && typeValue != 5 {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.ProtoError.MALFORMED", "unsupported wire type " + format.U32(typeValue)))
+        }
+        wire = WireTypeOf(values.IntOfU32(typeValue))
+        return .Ok(true)
+    }
+
+    fn Bytes(self) Result<values.Octets, values.Fault> {
+        const got = self.Varint() else fault { return .Err(fault) }
+        const length = got
+        if length > values.UlongOfI32(self.End() - self.Pos()) {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.ProtoError.TRUNCATED", "field runs past the end"))
+        }
+        const outBytes = self.Data().Slice(self.Pos(), self.Pos() + values.IntOfU64(length))
+        self.SetPos(self.Pos() + values.IntOfU64(length))
+        return .Ok(outBytes.Copy())
+    }
+
+    fn Message(self) Result<ProtoReader, values.Fault> {
+        const got = self.Varint() else fault { return .Err(fault) }
+        const length = got
+        if length > values.UlongOfI32(self.End() - self.Pos()) {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.ProtoError.TRUNCATED", "message runs past the end"))
+        }
+        const sub = NewProtoReader(self.Data(), self.Pos(), self.Pos() + values.IntOfU64(length))
+        self.SetPos(self.Pos() + values.IntOfU64(length))
+        return .Ok(sub)
+    }
+
+    fn Text(self) Result<String, values.Fault> {
+        const got = self.Bytes() else fault { return .Err(fault) }
+        const raw = got.Clone()
+        const buf = values.NewOctets(raw.Size() + 1)
+        buf.Write(0, raw, 0, raw.Size())
+        const s = strings.Copy(buf.Text())
+        if cells.Length(s) != raw.Size() || !values.IsUtf8(s) {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.ProtoError.MALFORMED", "text is not UTF-8"))
+        }
+        return .Ok(s)
+    }
+
+    fn Skip(self, wire WireType) Result<bool, values.Fault> {
+        match wire {
+            Varint: {
+                const got = self.Varint() else fault { return .Err(fault) }
+            }
+            Fixed64: {
+                const done = self.Advance(8) else fault { return .Err(fault) }
+                discard done
+            }
+            Fixed32: {
+                const done = self.Advance(4) else fault { return .Err(fault) }
+                discard done
+            }
+            Bytes: {
+                const got = self.Bytes() else fault { return .Err(fault) }
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Advance(self, n i32) Result<bool, values.Fault> {
+        if self.End() - self.Pos() < n {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.ProtoError.TRUNCATED", "fixed field runs past the end"))
+        }
+        self.SetPos(self.Pos() + n)
+        .Ok(true)
+    }
+}
+
+fn NoProtoReader() ProtoReader { ProtoReader { cell = cells.NullCell<protoReaderData>() } }
+
+fn protoReaderFields() protoReaderData {
+
+    protoReaderData {
+        data = values.NoOctets()
+        pos = 0
+        end = 0
+    }
+}
+
+fn freshProtoReader() ProtoReader {
+
+    ProtoReader { cell = cells.NewCell(protoReaderFields()) }
+}
+
+fn NewProtoReader(data values.Octets, start i32, end i32) ProtoReader {
+    const made = freshProtoReader()
+    made.SetData(data.Copy())
+    made.SetPos(start)
+    made.SetEnd(data.Size() if end < 0 else end)
+    made
+}
+
+struct migrationResultData {
+    batchIndex i32
+    batchSize i32
+    batchId i32
+}
+
+struct MigrationResult implements cells.Handle<MigrationResult> {
+    base ImportResult
+    cell cells.Cell<migrationResultData>
+
+    fn Clone(self) MigrationResult { MigrationResult { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MigrationResult) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn BatchIndex(self) i32 { cells.Read(self.cell, fn(data migrationResultData) i32 { data.batchIndex }) }
+
+    fn SetBatchIndex(self, value i32) void { self.cell.Edit(fn(&data migrationResultData) void capture(value) { data.batchIndex = value }) }
+
+    fn BatchSize(self) i32 { cells.Read(self.cell, fn(data migrationResultData) i32 { data.batchSize }) }
+
+    fn SetBatchSize(self, value i32) void { self.cell.Edit(fn(&data migrationResultData) void capture(value) { data.batchSize = value }) }
+
+    fn BatchId(self) i32 { cells.Read(self.cell, fn(data migrationResultData) i32 { data.batchId }) }
+
+    fn SetBatchId(self, value i32) void { self.cell.Edit(fn(&data migrationResultData) void capture(value) { data.batchId = value }) }
+}
+
+fn NoMigrationResult() MigrationResult { MigrationResult { base = NoImportResult() cell = cells.NullCell<migrationResultData>() } }
+
+fn migrationResultFields() migrationResultData {
+
+    migrationResultData {
+        batchIndex = 0
+        batchSize = 1
+        batchId = 0
+    }
+}
+
+fn freshMigrationResult() MigrationResult {
+    const cell0 = cells.NewCell(migrationResultFields())
+    MigrationResult { base = ImportResult { cell = cells.NewCell(importResultFields()) sort = .MigrationResult(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMigrationResult() MigrationResult {
+    const made = freshMigrationResult()
+    made
+}
+
+fn Scheme() String { "otpauth-migration" }
+
+fn IsMigration(text String) bool {
+    return strings.StartsWith(values.Down(cells.Strip(text)), Scheme() + "://")
+}
+
+fn PayloadFromUri(text String) Result<values.Octets, values.Fault> {
+    const uri = cells.Strip(text)
+    if !IsMigration(uri) {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("This is not a Google Authenticator export.")))
+    }
+    const q = cells.IndexOfChar(uri, 63, 0)
+    var data Option<String> = .None
+    if q >= 0 {
+        var query = cells.Substring(uri, q + 1, -1)
+        const hash = cells.IndexOfChar(query, 35, 0)
+        if hash >= 0 {
+            query = cells.Substring(query, 0, hash)
+        }
+        for pair in cells.Split(query, "&", 0).Items() {
+            const eq = cells.IndexOfChar(pair, 61, 0)
+            if eq < 0 || values.Down(cells.Substring(pair, 0, eq)) != "data" continue
+            data = .Some(cells.Or(platform.UriUnescape(cells.Substring(pair, eq + 1, -1), ""), cells.Substring(pair, eq + 1, -1)))
+        }
+    }
+    if data.IsNone() || cells.Strip(cells.OrEmpty(data)) == "" {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("No accounts in the Google Authenticator export.")))
+    }
+    var b64 = values.Replaced(values.Replaced(values.Replaced(cells.Strip(cells.OrEmpty(data)), " ", "+"), "-", "+"), "_", "/")
+    for i in range(0, cells.Length(b64), 1) {
+        const c = cells.ByteAt(b64, i)
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 43 || c == 47 || c == 61) {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The Google Authenticator export is damaged.")))
+        }
+    }
+    while cells.Length(b64) % 4 != 0 {
+        b64 += "="
+    }
+    const raw = values.DecodeBase64(b64)
+    if raw.Size() == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The Google Authenticator export is damaged.")))
+    }
+    return .Ok(raw.Copy())
+}
+
+fn ReadAccount(r ProtoReader) Result<Account, values.Fault> {
+    const a = NewAccount()
+    var secret = values.NoOctets()
+    var algorithm = 1
+    var digits = 1
+    var typeValue = 2
+    var field u32 = 0
+    var wire = WireType.Varint
+    while true {
+        const got = r.Next(&field, &wire) else fault { return .Err(fault) }
+        if !got break
+        if field == 1 && wire == WireType.Bytes {
+            const got2 = r.Bytes() else fault { return .Err(fault) }
+            secret = got2.Clone()
+        } else {
+            if field == 2 && wire == WireType.Bytes {
+                const got2 = r.Text() else fault { return .Err(fault) }
+                a.SetName(strings.Copy(got2))
+            } else {
+                if field == 3 && wire == WireType.Bytes {
+                    const got2 = r.Text() else fault { return .Err(fault) }
+                    a.SetIssuer(strings.Copy(got2))
+                } else {
+                    if field == 4 && wire == WireType.Varint {
+                        const got2 = r.Varint() else fault { return .Err(fault) }
+                        algorithm = values.IntOfU64(got2)
+                    } else {
+                        if field == 5 && wire == WireType.Varint {
+                            const got2 = r.Varint() else fault { return .Err(fault) }
+                            digits = values.IntOfU64(got2)
+                        } else {
+                            if field == 6 && wire == WireType.Varint {
+                                const got2 = r.Varint() else fault { return .Err(fault) }
+                                typeValue = values.IntOfU64(got2)
+                            } else {
+                                if field == 7 && wire == WireType.Varint {
+                                    const got2 = r.Varint() else fault { return .Err(fault) }
+                                    a.SetCounter(got2)
+                                } else {
+                                    const done = r.Skip(wire) else fault { return .Err(fault) }
+                                    discard done
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if secret.IsNull() || secret.Size() == 0 return .Ok(NoAccount())
+    a.SetSecret(Encode(secret, false))
+    const subject = algorithm
+    if subject == 0 || subject == 1 {
+        a.SetAlgorithm(Algorithm.Sha1)
+    }
+    if subject == 2 {
+        a.SetAlgorithm(Algorithm.Sha256)
+    }
+    if subject == 3 {
+        a.SetAlgorithm(Algorithm.Sha512)
+    }
+    if subject != 0 && subject != 1 && subject != 2 && subject != 3 return .Ok(NoAccount())
+    const subject2 = digits
+    if subject2 == 0 || subject2 == 1 {
+        a.SetDigits(6)
+    }
+    if subject2 == 2 {
+        a.SetDigits(8)
+    }
+    if subject2 != 0 && subject2 != 1 && subject2 != 2 return .Ok(NoAccount())
+    if typeValue == 1 {
+        a.SetKind(Kind.Hotp)
+    }
+    if typeValue == 0 || typeValue == 2 {
+        a.SetKind(Kind.Totp)
+    }
+    if typeValue != 1 && typeValue != 0 && typeValue != 2 return .Ok(NoAccount())
+    a.SetPeriod(30)
+    SplitLabel(a)
+    return .Ok(a.Clone() if a.Validate().IsNone() else NoAccount())
+}
+
+fn SplitLabel(a Account) void {
+    var name = cells.Strip(a.Name())
+    const colon = cells.IndexOfChar(name, 58, 0)
+    if colon > 0 {
+        const prefix = cells.Strip(cells.Substring(name, 0, colon))
+        if a.Issuer() == "" || values.Down(a.Issuer()) == values.Down(prefix) {
+            if a.Issuer() == "" {
+                a.SetIssuer(strings.Copy(prefix))
+            }
+            name = cells.Strip(cells.Substring(name, colon + 1, -1))
+        }
+    }
+    a.SetName(strings.Copy(name))
+    a.SetIssuer(cells.Strip(a.Issuer()))
+}
+
+fn MigrationDecode(payload values.Octets) Result<MigrationResult, values.Fault> {
+    const result = NewMigrationResult()
+    result.base.SetFormat("Google Authenticator")
+    var failure Option<values.Fault> = .None
+    while true {
+        const r = NewProtoReader(payload, 0, -1)
+        var field u32 = 0
+        var wire = WireType.Varint
+        while true {
+            const got = r.Next(&field, &wire) else fault {
+                failure = .Some(fault)
+                break
+            }
+            if !got break
+            if field == 1 && wire == WireType.Bytes {
+                const got2 = r.Message() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const got3 = ReadAccount(got2) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const a = got3.Clone()
+                if !a.IsNull() {
+                    result.base.Accounts().Add(a.Clone())
+                } else {
+                    result.base.SetSkipped(result.base.Skipped() + 1)
+                }
+            } else {
+                if field == 3 && wire == WireType.Varint {
+                    result.SetBatchSize(values.IntOfU64(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_migration:212", "function uint64.min")))
+                } else {
+                    if field == 4 && wire == WireType.Varint {
+                        result.SetBatchIndex(values.IntOfU64(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_migration:214", "function uint64.min")))
+                    } else {
+                        if field == 5 && wire == WireType.Varint {
+                            const got2 = r.Varint() else fault {
+                                failure = .Some(fault)
+                                break
+                            }
+                            result.SetBatchId(values.IntOfU64(got2 & 0x7fffffff))
+                        } else {
+                            const done = r.Skip(wire) else fault {
+                                failure = .Some(fault)
+                                break
+                            }
+                            discard done
+                        }
+                    }
+                }
+            }
+        }
+        if !failure.IsNone() break
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Authenticator.ProtoError") {
+                const e = raised.Clone()
+                return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The Google Authenticator export is damaged.")))
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    if result.BatchSize() < 1 {
+        result.SetBatchSize(1)
+    }
+    if result.base.Accounts().Size() == 0 && result.base.Skipped() == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("No accounts in the Google Authenticator export.")))
+    }
+    return .Ok(result)
+}
+
+fn MigrationParse(uri String) Result<MigrationResult, values.Fault> {
+    const got = PayloadFromUri(uri) else fault { return .Err(fault) }
+    const got2 = MigrationDecode(got) else fault { return .Err(fault) }
+    return .Ok(got2.Clone())
+}

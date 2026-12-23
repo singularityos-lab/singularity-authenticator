@@ -1,0 +1,129 @@
+package main
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.platform
+import sinty.values
+
+struct authenticatorIntentsData {
+    made bool
+}
+
+struct AuthenticatorIntents implements cells.Handle<AuthenticatorIntents> {
+    cell cells.Cell<authenticatorIntentsData>
+
+    fn Clone(self) AuthenticatorIntents { AuthenticatorIntents { cell = self.cell.Clone() } }
+
+    fn Same(self, other AuthenticatorIntents) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAuthenticatorIntents() AuthenticatorIntents { AuthenticatorIntents { cell = cells.NullCell<authenticatorIntentsData>() } }
+
+fn authenticatorIntentsFields() authenticatorIntentsData {
+
+    authenticatorIntentsData {
+        made = true
+    }
+}
+
+fn freshAuthenticatorIntents() AuthenticatorIntents {
+
+    AuthenticatorIntents { cell = cells.NewCell(authenticatorIntentsFields()) }
+}
+
+fn NewAuthenticatorIntents() AuthenticatorIntents {
+    const made = freshAuthenticatorIntents()
+    made
+}
+
+fn AuthenticatorIntentsText(args jsondoc.Object, key String) String {
+    return cells.Strip(args.GetStringMember(key)) if args.HasMember(key) else ""
+}
+
+fn AuthenticatorIntentsFind(app AuthenticatorApp, id String) Result<Account, values.Fault> {
+    if id == "" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "give the account id or name from authenticator_accounts"))
+    }
+    const a = app.Store().Find(id)
+    if !a.IsNull() return .Ok(a)
+    var matchValue = NoAccount()
+    const want = platform.CaseFold(id)
+    for x in app.Store().Items().Items() {
+        if platform.CaseFold(x.Title()) == want || platform.CaseFold(x.Issuer()) == want || platform.CaseFold(x.Name()) == want {
+            if !matchValue.IsNull() {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "more than one account matches " + id + ": use its id"))
+            }
+            matchValue = x.Clone()
+        }
+    }
+    if matchValue.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no account " + id))
+    }
+    return .Ok(matchValue)
+}
+
+fn AuthenticatorIntentsCopyCode(app AuthenticatorApp, args jsondoc.Object, reply Unported_Singularity_AppIntentReply) void {
+    app.base().Hold()
+    var left Option<values.Fault> = .None
+    while true {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = AuthenticatorIntentsFind(app, AuthenticatorIntentsText(args, "id")) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const a = got.Clone()
+            const r = app.Search().CopyReply(a.IdValue())
+            if r.IsNone() || unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:30", "member Singularity.SearchActivationReply.copy_text of Singularity.SearchActivationReply?").IsNone() {
+                failure = .Some(values.NewFault("GLib.IOError.PERMISSION_DENIED", "Authenticator is locked or the secret is not available; the person has to unlock it first"))
+                break
+            }
+            const left2 = SecondsLeft(platform.DateTimeNowUtc().ToUnix(), a.CodePeriod())
+            const b = jsondoc.NewBuilder()
+            b.BeginObject()
+            b.SetMemberName("copied")
+            b.AddStringValue("code")
+            b.SetMemberName("account")
+            b.AddStringValue(a.Title())
+            if a.Kind() != Kind.Hotp {
+                b.SetMemberName("valid_for_seconds")
+                b.AddIntValue(i64.From(left2))
+            }
+            b.SetMemberName("clears_in_seconds")
+            b.AddIntValue(i64.From(AuthSearchClearSeconds()))
+            b.SetMemberName("private")
+            b.BeginObject()
+            b.SetMemberName("clipboard")
+            b.BeginObject()
+            b.SetMemberName("text")
+            b.AddStringValue(cells.OrEmpty(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:42", "member Singularity.SearchActivationReply.copy_text of Singularity.SearchActivationReply?")))
+            b.SetMemberName("sensitive")
+            b.AddBooleanValue(true)
+            b.SetMemberName("clear_after")
+            b.AddIntValue(i64.From(AuthSearchClearSeconds()))
+            b.EndObject()
+            b.EndObject()
+            b.EndObject()
+            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:48", "call through Singularity.Apps.Authenticator.AuthenticatorIntents.copy_code.reply")
+            break
+        }
+        match failure {
+            Some(e): {
+                unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:50", "call through Singularity.Apps.Authenticator.AuthenticatorIntents.copy_code.reply")
+            }
+            None: {}
+        }
+        break
+    }
+    app.base().Release()
+}
+
+fn AuthenticatorIntentsInstall(app AuthenticatorApp) void {
+    const agent = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:57", "member Singularity.Application.agent of Singularity.Application")
+    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:58", "AddIntent takes only name String, description String, schema String, risk IntentRisk")
+    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_agent_intents:81", "call Singularity.AppAgent.add_async_intent on Singularity.AppAgent")
+}

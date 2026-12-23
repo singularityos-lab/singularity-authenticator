@@ -1,0 +1,432 @@
+package main
+
+import sinty.appcore
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.text as strings
+
+struct iconCacheData {
+    memory cells.Map<String, Option<sit.Texture>>
+    pending cells.Set<String>
+    session appcore.HttpSession
+    updatedEvent cells.Signal<String>
+}
+
+struct IconCache implements cells.Handle<IconCache> {
+    cell cells.Cell<iconCacheData>
+
+    fn Clone(self) IconCache { IconCache { cell = self.cell.Clone() } }
+
+    fn Same(self, other IconCache) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Memory(self) cells.Map<String, Option<sit.Texture>> { cells.Read(self.cell, fn(data iconCacheData) cells.Map<String, Option<sit.Texture>> { data.memory.Clone() }) }
+
+    fn SetMemory(self, value cells.Map<String, Option<sit.Texture>>) void { self.cell.Edit(fn(&data iconCacheData) void capture(value) { data.memory = value.Clone() }) }
+
+    fn Pending(self) cells.Set<String> { cells.Read(self.cell, fn(data iconCacheData) cells.Set<String> { data.pending.Clone() }) }
+
+    fn SetPending(self, value cells.Set<String>) void { self.cell.Edit(fn(&data iconCacheData) void capture(value) { data.pending = value.Clone() }) }
+
+    fn Session(self) appcore.HttpSession { cells.Read(self.cell, fn(data iconCacheData) appcore.HttpSession { data.session.Clone() }) }
+
+    fn SetSession(self, value appcore.HttpSession) void { self.cell.Edit(fn(&data iconCacheData) void capture(value) { data.session = value.Clone() }) }
+
+    fn OnUpdated(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data iconCacheData) cells.Signal<String> { data.updatedEvent.Clone() }).Connect($handler) }
+
+    fn EmitUpdated(self, domain String) void { cells.Read(self.cell, fn(data iconCacheData) cells.Signal<String> { data.updatedEvent.Clone() }).Emit(domain) }
+
+    fn ForgetUpdated(self, id u64) void { cells.Read(self.cell, fn(data iconCacheData) cells.Signal<String> { data.updatedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data iconCacheData) cells.Signal<String> { data.updatedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn GetIcon(self, domain String, fetch bool) Option<sit.Texture> {
+        if self.Memory().Has(domain) return values.ValueOr<Option<sit.Texture>>(self.Memory().Get(domain), .None)
+        const f = IconCacheFileFor(domain)
+        if values.FileExists(f) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = appcore.ReadTexture(f) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const t = got
+                self.Memory().Set(strings.Copy(domain), .Some(t))
+                return .Some(t)
+            }
+        }
+        if fetch {
+            const owner = self.Clone()
+            const domain2 = strings.Copy(domain)
+            fibers.Start(fn() void capture($owner, $domain2) {
+                owner.Download(domain2)
+            })
+        }
+        return .None
+    }
+
+    fn Clear(self) void {
+        self.Memory().Clear()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = values.OpenFolder(IconCacheDir()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const d = got.Clone()
+            var name Option<String> = .None
+            while true {
+                name = d.ReadName()
+                if !(!name.IsNone()) break
+                discard values.RemoveFile(values.JoinPath([IconCacheDir(), cells.OrEmpty(name)]))
+            }
+            break
+        }
+    }
+
+    fn RecentlyMissed(self, domain String) bool {
+        const info = platform.FileForPath(IconCacheMissFor(domain))
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.QueryInfo(info, true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const fi = got.Clone()
+            const dt = fi.GetModificationDateTime()
+            return !dt.IsNull() && platform.DateTimeNowUtc().Difference(dt) < 86400000000 * 7
+        }
+        match failure {
+            Some(e): {
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn TryUrl(self, url String) Option<sit.Texture> {
+        if self.Session().IsNull() {
+            self.SetSession(appcore.NewHttpSession())
+            self.Session().SetTimeout(10)
+            self.Session().SetUserAgent("Singularity-Authenticator")
+        }
+        const msg = appcore.NewHttpMessage("GET", url)
+        if msg.IsNull() return .None
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = appcore.ReadBody(self.Session(), msg, i64.From(512 * 1024)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bytes = got.Clone()
+            if msg.StatusCode() != 200 || bytes.Size() < 16 || bytes.Size() > 512 * 1024 return .None
+            const loader = drawing.NewPictureLoader()
+            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_icons:118", "call Gdk.PixbufLoader.write_bytes on Gdk.PixbufLoader")
+            const done = loader.Close() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            var pix = loader.Picture()
+            if pix.IsNull() || pix.Width() < 16 return .None
+            if pix.Width() > 128 || pix.Height() > 128 {
+                pix = pix.Scaled(128, 128)
+            }
+            return .Some(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_icons:123", "function Singularity.Imaging.texture_from_pixbuf"))
+        }
+        match failure {
+            Some(e): {
+                return .None
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Download(self, domain String) void {
+        if self.Pending().Has(domain) || self.RecentlyMissed(domain) return
+        discard self.Pending().Add(strings.Copy(domain))
+        var tex = self.TryUrl("https://" + domain + "/apple-touch-icon.png")
+        if tex.IsNone() {
+            tex = self.TryUrl("https://" + domain + "/favicon.ico")
+        }
+        discard self.Pending().Remove(domain)
+        discard values.MakeDirectories(IconCacheDir())
+        if tex.IsNone() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = values.WriteFile(IconCacheMissFor(domain), values.OctetsOfText("")) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            return
+        }
+        discard values.Must(tex).SaveToPng(IconCacheFileFor(domain))
+        self.Memory().Set(strings.Copy(domain), tex)
+        self.EmitUpdated(domain)
+    }
+}
+
+fn NoIconCache() IconCache { IconCache { cell = cells.NullCell<iconCacheData>() } }
+
+fn iconCacheFields() iconCacheData {
+
+    iconCacheData {
+        memory = cells.TextMap<Option<sit.Texture>>(fn(value Option<sit.Texture>) Option<sit.Texture> { value })
+        pending = cells.TextSet()
+        session = appcore.NoHttpSession()
+        updatedEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshIconCache() IconCache {
+
+    IconCache { cell = cells.NewCell(iconCacheFields()) }
+}
+
+fn NewIconCache() IconCache {
+    const made = freshIconCache()
+    made
+}
+
+fn IconCacheDir() String {
+    return values.JoinPath([values.UserCacheDirectory(), "singularity-authenticator", "icons"])
+}
+
+fn IconCacheFileFor(domain String) String {
+    return values.JoinPath([IconCacheDir(), domain + ".png"])
+}
+
+fn IconCacheCachedPath(domain String) Option<String> {
+    const f = IconCacheFileFor(domain)
+    return .Some(strings.Copy(f)) if values.FileExists(f) else .None
+}
+
+fn IconCacheMissFor(domain String) String {
+    return values.JoinPath([IconCacheDir(), domain + ".none"])
+}
+
+struct providerAvatarData {
+    size i32
+    letter String
+    hueValue u32
+    texture Option<sit.Texture>
+}
+
+struct ProviderAvatar implements cells.Handle<ProviderAvatar> {
+    base sit.WidgetRef
+    cell cells.Cell<providerAvatarData>
+
+    fn Clone(self) ProviderAvatar { ProviderAvatar { base = self.base cell = self.cell.Clone() } }
+
+    fn Same(self, other ProviderAvatar) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Size(self) i32 { cells.Read(self.cell, fn(data providerAvatarData) i32 { data.size }) }
+
+    fn SetSize(self, value i32) void { self.cell.Edit(fn(&data providerAvatarData) void capture(value) { data.size = value }) }
+
+    fn Letter(self) String { cells.Read(self.cell, fn(data providerAvatarData) String { strings.Copy(data.letter) }) }
+
+    fn SetLetter(self, value String) void { self.cell.Edit(fn(&data providerAvatarData) void capture(value) { data.letter = strings.Copy(value) }) }
+
+    fn HueValue(self) u32 { cells.Read(self.cell, fn(data providerAvatarData) u32 { data.hueValue }) }
+
+    fn SetHueValue(self, value u32) void { self.cell.Edit(fn(&data providerAvatarData) void capture(value) { data.hueValue = value }) }
+
+    fn Texture(self) Option<sit.Texture> { cells.Read(self.cell, fn(data providerAvatarData) Option<sit.Texture> { data.texture }) }
+
+    fn SetTexture(self, value Option<sit.Texture>) void { self.cell.Edit(fn(&data providerAvatarData) void capture(value) { data.texture = value }) }
+
+    fn SetAccount(self, title String, icon Option<sit.Texture>) void {
+        self.SetLetter(Initial(title))
+        self.SetHueValue(Hue(title))
+        self.SetTexture(icon)
+        self.base.QueueDraw()
+    }
+
+    fn Measure(self, orientation sit.Orientation, forSize i32, &minimum i32, &natural i32, &minimumBaseline i32, &naturalBaseline i32) void {
+        natural = self.Size()
+        minimum = (natural + 0)
+        naturalBaseline = -1
+        minimumBaseline = (naturalBaseline + 0)
+    }
+
+    fn Snapshot(self, snap sit.Snapshot) void {
+        const s = f64.From(numeric.MinInt(self.base.GetWidth(), self.base.GetHeight()))
+        const x = values.Single(values.Single(f64.From(self.base.GetWidth()) - s) / 2.0)
+        const y = values.Single(values.Single(f64.From(self.base.GetHeight()) - s) / 2.0)
+        const rect Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = x Y = y Width = s Height = s })
+        const clip = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
+        const outline = rect
+        const radius = values.Single(s * 0.2800000011920929)
+        snap.PushRoundedClip(outline.X, outline.Y, outline.Width, outline.Height, radius)
+        if !self.Texture().IsNone() {
+            const white = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            const parsed = sit.ParseRgba("#ffffff")
+            match parsed {
+                Some(color): { white = color }
+                None: {}
+            }
+            discard parsed.IsSome()
+            snap.AppendColor(white, rect.X, rect.Y, rect.Width, rect.Height)
+            const pad = values.Single(s * 0.14000000059604645)
+            const area = sit.WidgetBounds { X = values.Single(x + pad) Y = values.Single(y + pad) Width = values.Single(s - values.Single(2.0 * pad)) Height = values.Single(s - values.Single(2.0 * pad)) }
+            snap.AppendScaledTexture(values.Must(self.Texture()), sit.CanvasFilter.Good, area.X, area.Y, area.Width, area.Height)
+        } else {
+            const top = ProviderAvatarHsl(f64.From(self.HueValue()), 0.62, 0.58)
+            const bottom = ProviderAvatarHsl(f64.From(values.AddU32(self.HueValue(), 20) % 360), 0.66, 0.44)
+            const items = cells.NewList<Unported_Sit_ColorStop>(fn(value Unported_Sit_ColorStop) Unported_Sit_ColorStop { value }, fn(left Unported_Sit_ColorStop, right Unported_Sit_ColorStop) bool { false })
+            items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_icons:210", "initializer list for void"))
+            items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_icons:210", "initializer list for void"))
+            const stops = items.Clone()
+            const area = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_icons:211", "call Graphene.Point.init on Graphene.Point")
+            const area2 = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_icons:211", "call Graphene.Point.init on Graphene.Point")
+            snap.AppendLinearGradient(rect.X, rect.Y, rect.Width, rect.Height, area.X, area.Y, area2.X, area2.Y, values.Must(stops.Clone()))
+            const layout = self.base.CreatePangoLayout(self.Letter())
+            const font = drawing.NewFontSpec()
+            font.SetWeight(sit.FontWeight.Bold)
+            font.SetAbsoluteSize(s * 0.46 * f64.From(1024))
+            layout.SetFont(font)
+            var lw = 0
+            var lh = 0
+            const size = layout.PixelSize()
+            lw = size.Width
+            lh = size.Height
+            snap.Save()
+            const area3 = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_icons:220", "call Graphene.Point.init on Graphene.Point")
+            snap.Translate(area3.X, area3.Y)
+            const white = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            const parsed = sit.ParseRgba("#ffffff")
+            match parsed {
+                Some(color): { white = color }
+                None: {}
+            }
+            discard parsed.IsSome()
+            snap.AppendLayout(layout, white)
+            snap.Restore()
+        }
+        snap.Pop()
+    }
+}
+
+fn NoProviderAvatar() ProviderAvatar { ProviderAvatar { base = sit.NoWidget() cell = cells.NullCell<providerAvatarData>() } }
+
+fn providerAvatarFields() providerAvatarData {
+
+    providerAvatarData {
+        size = 0
+        letter = "?"
+        hueValue = 0
+        texture = .None
+    }
+}
+
+fn freshProviderAvatar() ProviderAvatar {
+    const base = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_src_icons.vala", "base widget Sit.Widget")
+    ProviderAvatar { base = base cell = cells.NewCell(providerAvatarFields()) }
+}
+
+fn NewProviderAvatar(size i32) ProviderAvatar {
+    const made = freshProviderAvatar()
+    made.SetSize(size)
+    made.base.AddCssClass("auth-avatar")
+    made.base.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(""))
+    made
+}
+
+fn ProviderAvatarHsl(h f64, s f64, l f64) sit.Rgba {
+    const c = (1.0 - numeric.Abs(2.0 * l - 1.0)) * s
+    const hp = h / 60.0
+    const x = c * (1.0 - numeric.Abs(numeric.Mod(hp, 2.0) - 1.0))
+    var r = 0.0
+    var g = 0.0
+    var b = 0.0
+    if hp < 1.0 {
+        r = c
+        g = x
+    } else {
+        if hp < 2.0 {
+            r = x
+            g = c
+        } else {
+            if hp < 3.0 {
+                g = c
+                b = x
+            } else {
+                if hp < 4.0 {
+                    g = x
+                    b = c
+                } else {
+                    if hp < 5.0 {
+                        r = x
+                        b = c
+                    } else {
+                        r = c
+                        b = x
+                    }
+                }
+            }
+        }
+    }
+    const m = l - c / 2.0
+    const rgba = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    rgba.Red = values.Single(r + m)
+    rgba.Green = values.Single(g + m)
+    rgba.Blue = values.Single(b + m)
+    rgba.Alpha = 1.0
+    return rgba
+}
+
+@threadlocal
+var knownKept cells.List<String> = cells.TextsOf(["google", "google.com", "gmail", "google.com", "github", "github.com", "gitlab", "gitlab.com", "microsoft", "microsoft.com", "outlook", "outlook.com", "amazon", "amazon.com", "aws", "aws.amazon.com", "apple", "apple.com", "dropbox", "dropbox.com", "facebook", "facebook.com", "meta", "facebook.com", "instagram", "instagram.com", "twitter", "x.com", "x", "x.com", "discord", "discord.com", "steam", "steampowered.com", "reddit", "reddit.com", "paypal", "paypal.com", "proton", "proton.me", "protonmail", "proton.me", "bitwarden", "bitwarden.com", "cloudflare", "cloudflare.com", "digitalocean", "digitalocean.com", "linkedin", "linkedin.com", "slack", "slack.com", "mastodon", "joinmastodon.org", "nextcloud", "nextcloud.com", "epic games", "epicgames.com", "ubisoft", "ubisoft.com", "coinbase", "coinbase.com", "binance", "binance.com", "kraken", "kraken.com", "npm", "npmjs.com", "pypi", "pypi.org", "docker", "docker.com", "hetzner", "hetzner.com", "tutanota", "tuta.com", "mega", "mega.nz", "twitch", "twitch.tv", "adobe", "adobe.com", "zoho", "zoho.com", "yahoo", "yahoo.com", "sourceforge", "sourceforge.net", "codeberg", "codeberg.org"])
+
+fn Known() cells.List<String> { knownKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn DomainFor(issuer String) Option<String> {
+    const key = values.Down(cells.Strip(issuer))
+    if key == "" return .None
+    var i = 0
+    while i + 1 < Known().Size() {
+        if Known().At(i) == key return .Some(Known().At(i + 1))
+        i += 2
+    }
+    if strings.Contains(key, ".") && !strings.Contains(key, " ") && !strings.Contains(key, "/") return .Some(strings.Copy(key))
+    const sb = cells.NewWriter()
+    for i2 in range(0, cells.Length(key), 1) {
+        const c = cells.ByteAt(key, i2)
+        if i32.From(values.SmallOfU8(c)) >= 97 && i32.From(values.SmallOfU8(c)) <= 122 || i32.From(values.SmallOfU8(c)) >= 48 && i32.From(values.SmallOfU8(c)) <= 57 || c == 45 {
+            sb.Append(values.ByteText(c))
+        }
+    }
+    if sb.Len() < 2 return .None
+    return .Some(sb.Text() + ".com")
+}
+
+fn Initial(title String) String {
+    const t = cells.Strip(title)
+    if t == "" return "?"
+    const c = cells.CharAt(t, 0)
+    return cells.CharText(values.UpperChar(c))
+}
+
+fn Hue(title String) u32 {
+    return unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_icons:43", "call through GLib.str_hash") % 360
+}

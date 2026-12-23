@@ -1,0 +1,1016 @@
+package main
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+
+enum EcLevel {
+    Low
+    Medium
+    Quartile
+    High
+}
+
+methods EcLevel {
+    fn Value(self) i32 {
+        match self {
+            Low: 0
+            Medium: 1
+            Quartile: 2
+            High: 3
+        }
+    }
+
+    fn FormatBits(self) i32 {
+        match self {
+            Low: {
+                return 1
+            }
+            Medium: {
+                return 0
+            }
+            Quartile: {
+                return 3
+            }
+            _: {
+                return 2
+            }
+        }
+    }
+
+    fn IdValue(self) String {
+        match self {
+            Low: {
+                return "L"
+            }
+            Medium: {
+                return "M"
+            }
+            Quartile: {
+                return "Q"
+            }
+            _: {
+                return "H"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Low: {
+                return Tr("Low (7%)")
+            }
+            Medium: {
+                return Tr("Medium (15%)")
+            }
+            Quartile: {
+                return Tr("Quartile (25%)")
+            }
+            _: {
+                return Tr("High (30%)")
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn EcLevelOf(value i32) EcLevel {
+    if value == 1 return EcLevel.Medium
+    if value == 2 return EcLevel.Quartile
+    if value == 3 return EcLevel.High
+    EcLevel.Low
+}
+
+fn EcLevelFromId(id Option<String>) EcLevel {
+    if cells.IsText(id, "L") return EcLevel.Low
+    if cells.IsText(id, "Q") return EcLevel.Quartile
+    if cells.IsText(id, "H") return EcLevel.High
+    return EcLevel.Medium
+}
+
+fn EcLevelAll() cells.List<EcLevel> {
+    const items = cells.NewList<EcLevel>(fn(value EcLevel) EcLevel { value }, fn(left EcLevel, right EcLevel) bool { left == right })
+    items.Add(EcLevel.Low)
+    items.Add(EcLevel.Medium)
+    items.Add(EcLevel.Quartile)
+    items.Add(EcLevel.High)
+    return items.Clone()
+}
+
+struct qrCodeData {
+    modules cells.List<bool>
+    function cells.List<bool>
+    version i32
+    size i32
+    level EcLevel
+    mask i32
+}
+
+struct QrCode implements cells.Handle<QrCode> {
+    cell cells.Cell<qrCodeData>
+
+    fn Clone(self) QrCode { QrCode { cell = self.cell.Clone() } }
+
+    fn Same(self, other QrCode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Modules(self) cells.List<bool> { cells.Read(self.cell, fn(data qrCodeData) cells.List<bool> { data.modules.Clone() }) }
+
+    fn SetModules(self, value cells.List<bool>) void { self.cell.Edit(fn(&data qrCodeData) void capture(value) { data.modules = value.Clone() }) }
+
+    fn Function(self) cells.List<bool> { cells.Read(self.cell, fn(data qrCodeData) cells.List<bool> { data.function.Clone() }) }
+
+    fn SetFunction(self, value cells.List<bool>) void { self.cell.Edit(fn(&data qrCodeData) void capture(value) { data.function = value.Clone() }) }
+
+    fn Version(self) i32 { cells.Read(self.cell, fn(data qrCodeData) i32 { data.version }) }
+
+    fn SetVersion(self, value i32) void { self.cell.Edit(fn(&data qrCodeData) void capture(value) { data.version = value }) }
+
+    fn Size(self) i32 { cells.Read(self.cell, fn(data qrCodeData) i32 { data.size }) }
+
+    fn SetSize(self, value i32) void { self.cell.Edit(fn(&data qrCodeData) void capture(value) { data.size = value }) }
+
+    fn Level(self) EcLevel { cells.Read(self.cell, fn(data qrCodeData) EcLevel { data.level }) }
+
+    fn SetLevel(self, value EcLevel) void { self.cell.Edit(fn(&data qrCodeData) void capture(value) { data.level = value }) }
+
+    fn Mask(self) i32 { cells.Read(self.cell, fn(data qrCodeData) i32 { data.mask }) }
+
+    fn SetMask(self, value i32) void { self.cell.Edit(fn(&data qrCodeData) void capture(value) { data.mask = value }) }
+
+    fn GetModule(self, x i32, y i32) bool {
+        if x < 0 || y < 0 || x >= self.Size() || y >= self.Size() return false
+        return self.Modules().At(y * self.Size() + x)
+    }
+
+    fn Build(self, ver i32, ecl EcLevel, allCodewords values.Octets, forceMask i32) void {
+        self.SetVersion(ver)
+        self.SetLevel(ecl)
+        self.SetSize(ver * 4 + 17)
+        self.SetModules(values.FlagsFilled(self.Size() * self.Size(), false))
+        self.SetFunction(values.FlagsFilled(self.Size() * self.Size(), false))
+        self.DrawFunctionPatterns()
+        self.DrawCodewords(allCodewords)
+        var chosen = forceMask
+        if chosen == -1 {
+            var best = 2147483647
+            for m in range(0, 8, 1) {
+                self.ApplyMask(m)
+                self.DrawFormatBits(m)
+                const penalty = self.PenaltyScore()
+                if penalty < best {
+                    chosen = m
+                    best = penalty
+                }
+                self.ApplyMask(m)
+            }
+        }
+        self.SetMask(chosen)
+        self.ApplyMask(chosen)
+        self.DrawFormatBits(chosen)
+    }
+
+    fn ApplyFunction(self, x i32, y i32, dark bool) void {
+        self.Modules().Set(y * self.Size() + x, dark)
+        self.Function().Set(y * self.Size() + x, true)
+    }
+
+    fn DrawFunctionPatterns(self) void {
+        var i = 0
+        while i < self.Size() {
+            self.ApplyFunction(6, i, i % 2 == 0)
+            self.ApplyFunction(i, 6, i % 2 == 0)
+            i += 1
+        }
+        self.DrawFinder(3, 3)
+        self.DrawFinder(self.Size() - 4, 3)
+        self.DrawFinder(3, self.Size() - 4)
+        const align = QrCodeAlignmentPositions(self.Version())
+        const n = align.Size()
+        for i2 in range(0, n, 1) {
+            for j in range(0, n, 1) {
+                if i2 == 0 && j == 0 || i2 == 0 && j == n - 1 || i2 == n - 1 && j == 0 continue
+                self.DrawAlignment(align.At(i2), align.At(j))
+            }
+        }
+        self.DrawFormatBits(0)
+        self.DrawVersion()
+    }
+
+    fn DrawFinder(self, x i32, y i32) void {
+        for dy in range(-4, 4 + 1, 1) {
+            for dx in range(-4, 4 + 1, 1) {
+                const dist = numeric.MaxInt(values.AbsI32(dx), values.AbsI32(dy))
+                const xx = x + dx
+                const yy = y + dy
+                if xx >= 0 && xx < self.Size() && yy >= 0 && yy < self.Size() {
+                    self.ApplyFunction(xx, yy, dist != 2 && dist != 4)
+                }
+            }
+        }
+    }
+
+    fn DrawAlignment(self, x i32, y i32) void {
+        for dy in range(-2, 2 + 1, 1) {
+            for dx in range(-2, 2 + 1, 1) {
+                self.ApplyFunction(x + dx, y + dy, numeric.MaxInt(values.AbsI32(dx), values.AbsI32(dy)) != 1)
+            }
+        }
+    }
+
+    fn DrawFormatBits(self, m i32) void {
+        const bits = QrCodeFormatWord(self.Level(), m)
+        for i in range(0, 5 + 1, 1) {
+            self.ApplyFunction(8, i, QrCodeBit(bits, i))
+        }
+        self.ApplyFunction(8, 7, QrCodeBit(bits, 6))
+        self.ApplyFunction(8, 8, QrCodeBit(bits, 7))
+        self.ApplyFunction(7, 8, QrCodeBit(bits, 8))
+        for i in range(9, 15, 1) {
+            self.ApplyFunction(14 - i, 8, QrCodeBit(bits, i))
+        }
+        for i in range(0, 8, 1) {
+            self.ApplyFunction(self.Size() - 1 - i, 8, QrCodeBit(bits, i))
+        }
+        for i in range(8, 15, 1) {
+            self.ApplyFunction(8, self.Size() - 15 + i, QrCodeBit(bits, i))
+        }
+        self.ApplyFunction(8, self.Size() - 8, true)
+    }
+
+    fn DrawVersion(self) void {
+        if self.Version() < 7 return
+        var rem = self.Version()
+        for i in range(0, 12, 1) {
+            rem = values.ShlI32(rem, 1) ^ ((rem >> 11) * 0x1F25)
+        }
+        const bits = values.ShlI32(self.Version(), 12) | rem
+        for i in range(0, 18, 1) {
+            const dark = QrCodeBit(bits, i)
+            const a = self.Size() - 11 + i % 3
+            const b = i / 3
+            self.ApplyFunction(a, b, dark)
+            self.ApplyFunction(b, a, dark)
+        }
+    }
+
+    fn DrawCodewords(self, data values.Octets) void {
+        var i = 0
+        const total = data.Size() * 8
+        var right = self.Size() - 1
+        while right >= 1 {
+            if right == 6 {
+                right = 5
+            }
+            var vert = 0
+            while vert < self.Size() {
+                for j in range(0, 2, 1) {
+                    const x = right - j
+                    const upward = ((right + 1) & 2) == 0
+                    const y = self.Size() - 1 - vert if upward else vert
+                    if !self.Function().At(y * self.Size() + x) && i < total {
+                        self.Modules().Set(y * self.Size() + x, ((i32.From(data.At(i >> 3)) >> (7 - (i & 7))) & 1) != 0)
+                        i += 1
+                    }
+                }
+                vert += 1
+            }
+            right -= 2
+        }
+    }
+
+    fn ApplyMask(self, m i32) void {
+        var y = 0
+        while y < self.Size() {
+            var x = 0
+            while x < self.Size() {
+                const k = y * self.Size() + x
+                if !self.Function().At(k) && QrCodeMaskBit(m, x, y) {
+                    self.Modules().Set(k, !self.Modules().At(k))
+                }
+                x += 1
+            }
+            y += 1
+        }
+    }
+
+    fn PenaltyScore(self) i32 {
+        var result = 0
+        const history = values.IntsFilled(7, 0)
+        for pass in range(0, 2, 1) {
+            var a = 0
+            while a < self.Size() {
+                var runColor = false
+                var run = 0
+                for i in range(0, 7, 1) {
+                    history.Set(i, 0)
+                }
+                var b = 0
+                while b < self.Size() {
+                    const c = self.Modules().At(a * self.Size() + b) if pass == 0 else self.Modules().At(b * self.Size() + a)
+                    if c == runColor {
+                        run += 1
+                        if run == 5 {
+                            result += QrCodePenaltyN1()
+                        } else {
+                            if run > 5 {
+                                result += 1
+                            }
+                        }
+                    } else {
+                        self.AddHistory(run, history)
+                        if !runColor {
+                            result += QrCodeCountFinderPatterns(history) * QrCodePenaltyN3()
+                        }
+                        runColor = c
+                        run = 1
+                    }
+                    b += 1
+                }
+                if runColor {
+                    self.AddHistory(run, history)
+                    run = 0
+                }
+                run += self.Size()
+                self.AddHistory(run, history)
+                result += QrCodeCountFinderPatterns(history) * QrCodePenaltyN3()
+                a += 1
+            }
+        }
+        var y = 0
+        while y < self.Size() - 1 {
+            var x = 0
+            while x < self.Size() - 1 {
+                const c = self.Modules().At(y * self.Size() + x)
+                if c == self.Modules().At(y * self.Size() + x + 1) && c == self.Modules().At((y + 1) * self.Size() + x) && c == self.Modules().At((y + 1) * self.Size() + x + 1) {
+                    result += QrCodePenaltyN2()
+                }
+                x += 1
+            }
+            y += 1
+        }
+        var dark = 0
+        for m in self.Modules().Items() {
+            if m {
+                dark += 1
+            }
+        }
+        const total = self.Size() * self.Size()
+        const k = (values.AbsI32(dark * 20 - total * 10) + total - 1) / total - 1
+        result += k * QrCodePenaltyN4()
+        return result
+    }
+
+    fn AddHistory(self, run i32, history cells.List<i32>) void {
+        var run2 = run
+        if history.At(0) == 0 {
+            run2 += self.Size()
+        }
+        for i in range(6, 0, -1) {
+            history.Set(i, history.At(i - 1))
+        }
+        history.Set(0, run2)
+    }
+}
+
+fn NoQrCode() QrCode { QrCode { cell = cells.NullCell<qrCodeData>() } }
+
+fn qrCodeFields() qrCodeData {
+
+    qrCodeData {
+        modules = cells.NullList<bool>()
+        function = cells.NullList<bool>()
+        version = 0
+        size = 0
+        level = EcLevel.Low
+        mask = 0
+    }
+}
+
+fn freshQrCode() QrCode {
+
+    QrCode { cell = cells.NewCell(qrCodeFields()) }
+}
+
+fn NewQrCode() QrCode {
+    const made = freshQrCode()
+    made
+}
+
+fn QrCodeMinVersion() i32 { 1 }
+
+fn QrCodeMaxVersion() i32 { 40 }
+
+fn qrCodeEccPerBlockMade() cells.List<i8> {
+    const items = cells.NewList<i8>(fn(value i8) i8 { value }, fn(left i8, right i8) bool { left == right })
+    items.Add(-1)
+    items.Add(7)
+    items.Add(10)
+    items.Add(15)
+    items.Add(20)
+    items.Add(26)
+    items.Add(18)
+    items.Add(20)
+    items.Add(24)
+    items.Add(30)
+    items.Add(18)
+    items.Add(20)
+    items.Add(24)
+    items.Add(26)
+    items.Add(30)
+    items.Add(22)
+    items.Add(24)
+    items.Add(28)
+    items.Add(30)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(30)
+    items.Add(30)
+    items.Add(26)
+    items.Add(28)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(-1)
+    items.Add(10)
+    items.Add(16)
+    items.Add(26)
+    items.Add(18)
+    items.Add(24)
+    items.Add(16)
+    items.Add(18)
+    items.Add(22)
+    items.Add(22)
+    items.Add(26)
+    items.Add(30)
+    items.Add(22)
+    items.Add(22)
+    items.Add(24)
+    items.Add(24)
+    items.Add(28)
+    items.Add(28)
+    items.Add(26)
+    items.Add(26)
+    items.Add(26)
+    items.Add(26)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(28)
+    items.Add(-1)
+    items.Add(13)
+    items.Add(22)
+    items.Add(18)
+    items.Add(26)
+    items.Add(18)
+    items.Add(24)
+    items.Add(18)
+    items.Add(22)
+    items.Add(20)
+    items.Add(24)
+    items.Add(28)
+    items.Add(26)
+    items.Add(24)
+    items.Add(20)
+    items.Add(30)
+    items.Add(24)
+    items.Add(28)
+    items.Add(28)
+    items.Add(26)
+    items.Add(30)
+    items.Add(28)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(28)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(-1)
+    items.Add(17)
+    items.Add(28)
+    items.Add(22)
+    items.Add(16)
+    items.Add(22)
+    items.Add(28)
+    items.Add(26)
+    items.Add(26)
+    items.Add(24)
+    items.Add(28)
+    items.Add(24)
+    items.Add(28)
+    items.Add(22)
+    items.Add(24)
+    items.Add(24)
+    items.Add(30)
+    items.Add(28)
+    items.Add(28)
+    items.Add(26)
+    items.Add(28)
+    items.Add(30)
+    items.Add(24)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Add(30)
+    items.Clone()
+}
+
+@threadlocal
+var qrCodeEccPerBlockKept cells.List<i8> = qrCodeEccPerBlockMade()
+
+fn QrCodeEccPerBlock() cells.List<i8> { qrCodeEccPerBlockKept.With(fn(value cells.List<i8>) cells.List<i8> { value.Clone() }) }
+
+fn qrCodeBlocksMade() cells.List<i8> {
+    const items = cells.NewList<i8>(fn(value i8) i8 { value }, fn(left i8, right i8) bool { left == right })
+    items.Add(-1)
+    items.Add(1)
+    items.Add(1)
+    items.Add(1)
+    items.Add(1)
+    items.Add(1)
+    items.Add(2)
+    items.Add(2)
+    items.Add(2)
+    items.Add(2)
+    items.Add(4)
+    items.Add(4)
+    items.Add(4)
+    items.Add(4)
+    items.Add(4)
+    items.Add(6)
+    items.Add(6)
+    items.Add(6)
+    items.Add(6)
+    items.Add(7)
+    items.Add(8)
+    items.Add(8)
+    items.Add(9)
+    items.Add(9)
+    items.Add(10)
+    items.Add(12)
+    items.Add(12)
+    items.Add(12)
+    items.Add(13)
+    items.Add(14)
+    items.Add(15)
+    items.Add(16)
+    items.Add(17)
+    items.Add(18)
+    items.Add(19)
+    items.Add(19)
+    items.Add(20)
+    items.Add(21)
+    items.Add(22)
+    items.Add(24)
+    items.Add(25)
+    items.Add(-1)
+    items.Add(1)
+    items.Add(1)
+    items.Add(1)
+    items.Add(2)
+    items.Add(2)
+    items.Add(4)
+    items.Add(4)
+    items.Add(4)
+    items.Add(5)
+    items.Add(5)
+    items.Add(5)
+    items.Add(8)
+    items.Add(9)
+    items.Add(9)
+    items.Add(10)
+    items.Add(10)
+    items.Add(11)
+    items.Add(13)
+    items.Add(14)
+    items.Add(16)
+    items.Add(17)
+    items.Add(17)
+    items.Add(18)
+    items.Add(20)
+    items.Add(21)
+    items.Add(23)
+    items.Add(25)
+    items.Add(26)
+    items.Add(28)
+    items.Add(29)
+    items.Add(31)
+    items.Add(33)
+    items.Add(35)
+    items.Add(37)
+    items.Add(38)
+    items.Add(40)
+    items.Add(43)
+    items.Add(45)
+    items.Add(47)
+    items.Add(49)
+    items.Add(-1)
+    items.Add(1)
+    items.Add(1)
+    items.Add(2)
+    items.Add(2)
+    items.Add(4)
+    items.Add(4)
+    items.Add(6)
+    items.Add(6)
+    items.Add(8)
+    items.Add(8)
+    items.Add(8)
+    items.Add(10)
+    items.Add(12)
+    items.Add(16)
+    items.Add(12)
+    items.Add(17)
+    items.Add(16)
+    items.Add(18)
+    items.Add(21)
+    items.Add(20)
+    items.Add(23)
+    items.Add(23)
+    items.Add(25)
+    items.Add(27)
+    items.Add(29)
+    items.Add(34)
+    items.Add(34)
+    items.Add(35)
+    items.Add(38)
+    items.Add(40)
+    items.Add(43)
+    items.Add(45)
+    items.Add(48)
+    items.Add(51)
+    items.Add(53)
+    items.Add(56)
+    items.Add(59)
+    items.Add(62)
+    items.Add(65)
+    items.Add(68)
+    items.Add(-1)
+    items.Add(1)
+    items.Add(1)
+    items.Add(2)
+    items.Add(4)
+    items.Add(4)
+    items.Add(4)
+    items.Add(5)
+    items.Add(6)
+    items.Add(8)
+    items.Add(8)
+    items.Add(11)
+    items.Add(11)
+    items.Add(16)
+    items.Add(16)
+    items.Add(18)
+    items.Add(16)
+    items.Add(19)
+    items.Add(21)
+    items.Add(25)
+    items.Add(25)
+    items.Add(25)
+    items.Add(34)
+    items.Add(30)
+    items.Add(32)
+    items.Add(35)
+    items.Add(37)
+    items.Add(40)
+    items.Add(42)
+    items.Add(45)
+    items.Add(48)
+    items.Add(51)
+    items.Add(54)
+    items.Add(57)
+    items.Add(60)
+    items.Add(63)
+    items.Add(66)
+    items.Add(70)
+    items.Add(74)
+    items.Add(77)
+    items.Add(81)
+    items.Clone()
+}
+
+@threadlocal
+var qrCodeBlocksKept cells.List<i8> = qrCodeBlocksMade()
+
+fn QrCodeBlocks() cells.List<i8> { qrCodeBlocksKept.With(fn(value cells.List<i8>) cells.List<i8> { value.Clone() }) }
+
+fn QrCodePenaltyN1() i32 { 3 }
+
+fn QrCodePenaltyN2() i32 { 3 }
+
+fn QrCodePenaltyN3() i32 { 40 }
+
+fn QrCodePenaltyN4() i32 { 10 }
+
+fn QrCodeEncodeText(text String, level EcLevel, forceMask i32) Result<QrCode, values.Fault> {
+    const got = QrCodeEncodeBytes(values.OctetsOfText(text), level, QrCodeMinVersion(), QrCodeMaxVersion(), forceMask) else fault { return .Err(fault) }
+    return .Ok(got.Clone())
+}
+
+fn QrCodeEncodeBytes(data values.Octets, level EcLevel, minVersion i32, maxVersion i32, forceMask i32) Result<QrCode, values.Fault> {
+    if minVersion < QrCodeMinVersion() || maxVersion > QrCodeMaxVersion() || minVersion > maxVersion || forceMask < -1 || forceMask > 7 {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.EncodeError.INVALID", "invalid encoder parameters"))
+    }
+    var version = minVersion
+    var used = 0
+    while true {
+        const capacity = QrCodeDataCodewords(version, level) * 8
+        used = 4 + QrCodeCharCountBits(version) + data.Size() * 8
+        if data.Size() < values.ShlI32(1, QrCodeCharCountBits(version)) && used <= capacity break
+        if version >= maxVersion {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.EncodeError.TOO_LONG", Tr("The text is too long for a QR code.")))
+        }
+        version += 1
+    }
+    const bits = NewBitBuffer()
+    bits.Append(0x4, 4)
+    bits.Append(values.UintOfI32(data.Size()), QrCodeCharCountBits(version))
+    for b in data.Items() {
+        bits.Append(u32.From(b), 8)
+    }
+    const capacityBits = QrCodeDataCodewords(version, level) * 8
+    bits.Append(0, numeric.MinInt(4, capacityBits - bits.Length()))
+    bits.Append(0, (8 - bits.Length() % 8) % 8)
+    var pad u8 = 0xEC
+    while bits.Length() < capacityBits {
+        bits.Append(u32.From(pad), 8)
+        pad = values.ByteOfI32(i32.From(pad) ^ (0xEC ^ 0x11))
+    }
+    const codewords = bits.ToBytes()
+    const qr = NewQrCode()
+    qr.Build(version, level, QrCodeAddEccAndInterleave(codewords, version, level), forceMask)
+    return .Ok(qr)
+}
+
+fn QrCodeFormatWord(ecl EcLevel, mask i32) i32 {
+    const data = values.ShlI32(ecl.FormatBits(), 3) | mask
+    var rem = data
+    for i in range(0, 10, 1) {
+        rem = values.ShlI32(rem, 1) ^ ((rem >> 9) * 0x537)
+    }
+    return (values.ShlI32(data, 10) | rem) ^ 0x5412
+}
+
+fn QrCodeBit(x i32, i i32) bool {
+    return ((x >> i) & 1) != 0
+}
+
+fn QrCodeMaskBit(m i32, x i32, y i32) bool {
+    if m == 0 return (x + y) % 2 == 0
+    if m == 1 return y % 2 == 0
+    if m == 2 return x % 3 == 0
+    if m == 3 return (x + y) % 3 == 0
+    if m == 4 return (x / 3 + y / 2) % 2 == 0
+    if m == 5 return x * y % 2 + x * y % 3 == 0
+    if m == 6 return (x * y % 2 + x * y % 3) % 2 == 0
+    return ((x + y) % 2 + x * y % 3) % 2 == 0
+}
+
+fn QrCodeCountFinderPatterns(h cells.List<i32>) i32 {
+    const n = h.At(1)
+    const core = n > 0 && h.At(2) == n && h.At(3) == n * 3 && h.At(4) == n && h.At(5) == n
+    return (1 if core && h.At(0) >= n * 4 && h.At(6) >= n else 0) + (1 if core && h.At(6) >= n * 4 && h.At(0) >= n else 0)
+}
+
+fn QrCodeAlignmentPositions(ver i32) cells.List<i32> {
+    if ver == 1 return cells.Ints()
+    const count = ver / 7 + 2
+    const step = (ver * 8 + count * 3 + 5) / (count * 4 - 4) * 2
+    const result = values.IntsFilled(count, 0)
+    result.Set(0, 6)
+    var pos = ver * 4 + 17 - 7
+    var i = count - 1
+    while i >= 1 {
+        result.Set(i, pos)
+        i -= 1
+        pos -= step
+    }
+    return result.Copy()
+}
+
+fn QrCodeRawDataModules(ver i32) i32 {
+    var result = (16 * ver + 128) * ver + 64
+    if ver >= 2 {
+        const align = ver / 7 + 2
+        result -= (25 * align - 10) * align - 55
+        if ver >= 7 {
+            result -= 36
+        }
+    }
+    return result
+}
+
+fn QrCodeDataCodewords(ver i32, ecl EcLevel) i32 {
+    const idx = ecl.Value() * 41 + ver
+    return QrCodeRawDataModules(ver) / 8 - i32.From(QrCodeEccPerBlock().At(idx)) * i32.From(QrCodeBlocks().At(idx))
+}
+
+fn QrCodeMaxBytes(ver i32, ecl EcLevel) i32 {
+    return (QrCodeDataCodewords(ver, ecl) * 8 - 4 - QrCodeCharCountBits(ver)) / 8
+}
+
+fn QrCodeCharCountBits(ver i32) i32 {
+    return 8 if ver <= 9 else 16
+}
+
+fn QrCodeAddEccAndInterleave(data values.Octets, ver i32, ecl EcLevel) values.Octets {
+    const idx = ecl.Value() * 41 + ver
+    const numBlocks = i32.From(QrCodeBlocks().At(idx))
+    const eccLen = i32.From(QrCodeEccPerBlock().At(idx))
+    const raw = QrCodeRawDataModules(ver) / 8
+    const numShort = numBlocks - raw % numBlocks
+    const shortLen = raw / numBlocks
+    const divisor = Divisor(eccLen)
+    const blocks = values.NewGrid<u8>(values.NewOctets(0), numBlocks, shortLen + 1, 0)
+    var k = 0
+    for i in range(0, numBlocks, 1) {
+        const datLen = shortLen - eccLen + (0 if i < numShort else 1)
+        const dat = data.Slice(k, k + datLen)
+        k += datLen
+        const ecc = Remainder(dat, divisor)
+        var pos = 0
+        for j in range(0, datLen, 1) {
+            const before = pos
+            pos += 1
+            blocks.Set(i, before, dat.At(j))
+        }
+        if i < numShort {
+            const before = pos
+            pos += 1
+            blocks.Set(i, before, 0)
+        }
+        for j in range(0, eccLen, 1) {
+            const before = pos
+            pos += 1
+            blocks.Set(i, before, ecc.At(j))
+        }
+    }
+    const result = values.NewOctets(raw)
+    var r = 0
+    for i in range(0, shortLen + 1, 1) {
+        for j in range(0, numBlocks, 1) {
+            if i != shortLen - eccLen || j >= numShort {
+                const before = r
+                r += 1
+                result.Set(before, blocks.At(j, i))
+            }
+        }
+    }
+    return result.Copy()
+}
+
+struct bitBufferData {
+    bits values.Octets
+}
+
+struct BitBuffer implements cells.Handle<BitBuffer> {
+    cell cells.Cell<bitBufferData>
+
+    fn Clone(self) BitBuffer { BitBuffer { cell = self.cell.Clone() } }
+
+    fn Same(self, other BitBuffer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Bits(self) values.Octets { cells.Read(self.cell, fn(data bitBufferData) values.Octets { data.bits.Clone() }) }
+
+    fn SetBits(self, value values.Octets) void { self.cell.Edit(fn(&data bitBufferData) void capture(value) { data.bits = value.Clone() }) }
+
+    fn Length(self) i32 {
+        return self.Bits().Size()
+    }
+
+    fn Append(self, valueValue u32, count i32) void {
+        for i in range(count - 1, 0 - 1, -1) {
+            self.Bits().Add(values.ByteOfU32((valueValue >> values.UintOfI32(i)) & 1))
+        }
+    }
+
+    fn ToBytes(self) values.Octets {
+        const outBytes = values.NewOctets(self.Bits().Size() / 8)
+        for i in range(0, self.Bits().Size(), 1) {
+            outBytes.Set(i >> 3, values.ByteOfI32(i32.From(outBytes.At(i >> 3)) | i32.From(values.ByteOfI32(values.ShlI32(i32.From(self.Bits().At(i)), 7 - (i & 7))))))
+        }
+        return outBytes.Copy()
+    }
+}
+
+fn NoBitBuffer() BitBuffer { BitBuffer { cell = cells.NullCell<bitBufferData>() } }
+
+fn bitBufferFields() bitBufferData {
+
+    bitBufferData {
+        bits = values.NewOctets(0)
+    }
+}
+
+fn freshBitBuffer() BitBuffer {
+
+    BitBuffer { cell = cells.NewCell(bitBufferFields()) }
+}
+
+fn NewBitBuffer() BitBuffer {
+    const made = freshBitBuffer()
+    made
+}
+
+fn Multiply(x u8, y u8) u8 {
+    var z = 0
+    for i in range(7, 0 - 1, -1) {
+        z = values.ShlI32(z, 1) ^ ((z >> 7) * 0x11D)
+        z = z ^ (((i32.From(y) >> i) & 1) * i32.From(x))
+    }
+    return values.ByteOfI32(z)
+}
+
+fn Divisor(degree i32) values.Octets {
+    const result = values.NewOctets(degree)
+    result.Set(degree - 1, 1)
+    var root u8 = 1
+    for i in range(0, degree, 1) {
+        for j in range(0, degree, 1) {
+            result.Set(j, Multiply(result.At(j), root))
+            if j + 1 < degree {
+                result.Set(j, values.ByteOfI32(i32.From(result.At(j)) ^ i32.From(result.At(j + 1))))
+            }
+        }
+        root = Multiply(root, 0x02)
+    }
+    return result.Copy()
+}
+
+fn Remainder(data values.Octets, div values.Octets) values.Octets {
+    const result = values.NewOctets(div.Size())
+    for b in data.Items() {
+        const factor = values.ByteOfI32(i32.From(b) ^ i32.From(result.At(0)))
+        for i in range(0, result.Size() - 1, 1) {
+            result.Set(i, result.At(i + 1))
+        }
+        result.Set(result.Size() - 1, 0)
+        for i in range(0, result.Size(), 1) {
+            result.Set(i, values.ByteOfI32(i32.From(result.At(i)) ^ i32.From(Multiply(div.At(i), factor))))
+        }
+    }
+    return result.Copy()
+}

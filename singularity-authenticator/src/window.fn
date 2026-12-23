@@ -1,0 +1,2557 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct accountRowData {
+    account Account
+    avatar ProviderAvatar
+    codeLabel Option<sit.Label>
+    ring Option<sinty.CircularProgress>
+    nextButton Option<sit.Button>
+    shownStep u64
+    shownCounter u64
+    nextRequestedEvent cells.Signal<bool>
+}
+
+struct AccountRow implements cells.Handle<AccountRow> {
+    native Option<sit.ListBoxRow>
+    cell cells.Cell<accountRowData>
+
+    fn Clone(self) AccountRow { AccountRow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other AccountRow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.ListBoxRow { values.Must(self.native) }
+
+    fn Account(self) Account { cells.Read(self.cell, fn(data accountRowData) Account { data.account.Clone() }) }
+
+    fn SetAccount(self, value Account) void { self.cell.Edit(fn(&data accountRowData) void capture(value) { data.account = value.Clone() }) }
+
+    fn Avatar(self) ProviderAvatar { cells.Read(self.cell, fn(data accountRowData) ProviderAvatar { data.avatar.Clone() }) }
+
+    fn SetAvatar(self, value ProviderAvatar) void { self.cell.Edit(fn(&data accountRowData) void capture(value) { data.avatar = value.Clone() }) }
+
+    fn CodeLabel(self) sit.Label { cells.Read(self.cell, fn(data accountRowData) sit.Label { values.Must(data.codeLabel) }) }
+
+    fn SetCodeLabel(self, value sit.Label) void { self.cell.Edit(fn(&data accountRowData) void capture(value) { data.codeLabel = .Some(value) }) }
+
+    fn Ring(self) Option<sinty.CircularProgress> { cells.Read(self.cell, fn(data accountRowData) Option<sinty.CircularProgress> { data.ring }) }
+
+    fn SetRing(self, value Option<sinty.CircularProgress>) void { self.cell.Edit(fn(&data accountRowData) void capture(value) { data.ring = value }) }
+
+    fn NextButton(self) Option<sit.Button> { cells.Read(self.cell, fn(data accountRowData) Option<sit.Button> { data.nextButton }) }
+
+    fn SetNextButton(self, value Option<sit.Button>) void { self.cell.Edit(fn(&data accountRowData) void capture(value) { data.nextButton = value }) }
+
+    fn ShownStep(self) u64 { cells.Read(self.cell, fn(data accountRowData) u64 { data.shownStep }) }
+
+    fn SetShownStep(self, value u64) void { self.cell.Edit(fn(&data accountRowData) void capture(value) { data.shownStep = value }) }
+
+    fn ShownCounter(self) u64 { cells.Read(self.cell, fn(data accountRowData) u64 { data.shownCounter }) }
+
+    fn SetShownCounter(self, value u64) void { self.cell.Edit(fn(&data accountRowData) void capture(value) { data.shownCounter = value }) }
+
+    fn OnNextRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data accountRowData) cells.Signal<bool> { data.nextRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitNextRequested(self) void { cells.Read(self.cell, fn(data accountRowData) cells.Signal<bool> { data.nextRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetNextRequested(self, id u64) void { cells.Read(self.cell, fn(data accountRowData) cells.Signal<bool> { data.nextRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data accountRowData) cells.Signal<bool> { data.nextRequestedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn SetIcon(self, icon Option<sit.Texture>) void {
+        self.Avatar().SetAccount(self.Account().Title(), icon)
+    }
+
+    fn CurrentCode(self) Option<String> {
+        if self.Account().Secret() == "" || self.Account().SecretMissing() return .None
+        return self.Account().Code(platform.DateTimeNowUtc().ToUnix())
+    }
+
+    fn Tick(self, now i64) void {
+        if self.Account().SecretMissing() || self.Account().Secret() == "" {
+            self.CodeLabel().SetLabel(Tr("Secret missing from the keyring"))
+            self.CodeLabel().AddCssClass("error")
+            if !self.Ring().IsNone() {
+                values.Must(self.Ring()).Widget.SetVisible(false)
+            }
+            if !self.NextButton().IsNone() {
+                values.Must(self.NextButton()).SetSensitive(false)
+            }
+            return
+        }
+        const period = self.Account().CodePeriod()
+        if self.Account().Kind() == Kind.Hotp {
+            if self.ShownCounter() != self.Account().Counter() {
+                self.SetShownCounter(self.Account().Counter())
+                self.CodeLabel().SetLabel(AccountGroupCode(cells.Or(self.Account().Code(now), "")))
+            }
+            return
+        }
+        const step = TimeCounter(now, period, 0)
+        if step != self.ShownStep() {
+            self.SetShownStep(step)
+            self.CodeLabel().SetLabel(AccountGroupCode(cells.Or(self.Account().Code(now), "")))
+        }
+        const left = SecondsLeft(now, period)
+        values.Must(self.Ring()).SetFraction(f64.From(left) / f64.From(period))
+        values.Must(self.Ring()).SetLabel(format.I32(left))
+        if left <= 5 {
+            values.Must(self.Ring()).Widget.AddCssClass("auth-ring-low")
+            values.Must(self.Ring()).SetColor("#e5484d")
+        } else {
+            values.Must(self.Ring()).Widget.RemoveCssClass("auth-ring-low")
+            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:109", "assignment to Singularity.Widgets.CircularProgress.color")
+        }
+    }
+}
+
+fn NoAccountRow() AccountRow { AccountRow { native = .None cell = cells.NullCell<accountRowData>() } }
+
+fn accountRowFields() accountRowData {
+
+    accountRowData {
+        account = NoAccount()
+        avatar = NoProviderAvatar()
+        codeLabel = .None
+        ring = .None
+        nextButton = .None
+        shownStep = 18446744073709551615
+        shownCounter = 18446744073709551615
+        nextRequestedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshAccountRow() AccountRow {
+    const base = sit.NewListBoxRow()
+    AccountRow { native = .Some(base) cell = cells.NewCell(accountRowFields()) }
+}
+
+fn NewAccountRow(a Account, icon Option<sit.Texture>) AccountRow {
+    const made = freshAccountRow()
+    made.SetAccount(a.Clone())
+    made.base().AddCssClass("auth-row")
+    const box = sit.NewBox(sit.Orientation.Horizontal, 14)
+    box.SetMarginTop(10)
+    box.SetMarginBottom(10)
+    box.SetMarginStart(14)
+    box.SetMarginEnd(14)
+    made.SetAvatar(NewProviderAvatar(40))
+    made.Avatar().SetAccount(a.Title(), icon)
+    made.Avatar().base.SetValign(sit.Align.Center)
+    box.Append(made.Avatar().base)
+    const textsValue = sit.NewBox(sit.Orientation.Vertical, 2)
+    textsValue.SetValign(sit.Align.Center)
+    textsValue.SetHexpand(true)
+    const title = sit.NewLabel(a.Title())
+    title.AddCssClass("heading")
+    title.SetXalign(0)
+    title.SetEllipsize(sit.EllipsizeMode.End)
+    textsValue.Append(title)
+    const sub = a.Subtitle()
+    if sub != "" {
+        const subtitle = sit.NewLabel(sub)
+        subtitle.AddCssClass("dim-label")
+        subtitle.AddCssClass("caption")
+        subtitle.SetXalign(0)
+        subtitle.SetEllipsize(sit.EllipsizeMode.End)
+        textsValue.Append(subtitle)
+    }
+    made.SetCodeLabel(sit.NewLabel(""))
+    made.CodeLabel().AddCssClass("auth-code")
+    made.CodeLabel().SetXalign(0)
+    textsValue.Append(made.CodeLabel())
+    box.Append(textsValue)
+    if a.Kind() == Kind.Hotp {
+        made.SetNextButton(.Some(sit.NewButtonFromIconName("view-refresh-symbolic")))
+        values.Must(made.NextButton()).AddCssClass("flat")
+        values.Must(made.NextButton()).AddCssClass("circular")
+        values.Must(made.NextButton()).SetValign(sit.Align.Center)
+        values.Must(made.NextButton()).SetTooltipText(Tr("Next Code"))
+        const owner = made.Clone()
+        discard values.Must(made.NextButton()).OnClicked(fn() void capture($owner) {
+            owner.EmitNextRequested()
+        })
+        box.Append(values.Must(made.NextButton()))
+    } else {
+        made.SetRing(.Some(sinty.NewCircularProgress(30)))
+        values.Must(made.Ring()).Widget.SetValign(sit.Align.Center)
+        values.Must(made.Ring()).Widget.AddCssClass("auth-ring")
+        box.Append(values.Must(made.Ring()).Widget)
+    }
+    made.base().SetChild(box)
+    made.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(a.Title() + ", " + sub if sub != "" else a.Title()))
+    made
+}
+
+struct validatorData {
+    run fn() void
+}
+
+struct Validator implements cells.Handle<Validator> {
+    cell cells.Cell<validatorData>
+
+    fn Clone(self) Validator { Validator { cell = self.cell.Clone() } }
+
+    fn Same(self, other Validator) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data validatorData) void { runValidator(data.run) }) }
+}
+
+fn NoValidator() Validator { Validator { cell = cells.NullCell<validatorData>() } }
+
+fn NewValidator($run fn() void) Validator { Validator { cell = cells.NewCell<validatorData>(validatorData { run = run }) } }
+
+fn runValidator(call fn() void) void { call() }
+
+struct authenticatorWindowData {
+    app AuthenticatorApp
+    store AccountStore
+    config Config
+    icons IconCache
+    stack Option<sit.Stack>
+    list Option<sit.ListBox>
+    errorPage Option<sinty.StatusPage>
+    noResults Option<sinty.StatusPage>
+    listStack Option<sit.Stack>
+    addBubble Option<sit.Button>
+    lockBubble Option<sit.Button>
+    searchBubble Option<sinty.SearchBubble>
+    unlockEntry Option<sinty.EntryRow>
+    unlockPasswordBox Option<sit.Box>
+    unlockButton Option<sit.Button>
+    unlockError Option<sit.Label>
+    unlockTitle Option<sit.Label>
+    overlayRoot Option<sit.Overlay>
+    lastToast sinty.LiveToast
+    tickId u32
+    idleLockId u32
+    filter String
+    tagFilter Option<String>
+    tagBar Option<sinty.ChipBar>
+    shownTags cells.List<String>
+    secretWindows cells.List<sit.Window>
+    locked bool
+    loaded bool
+    appliedMode LockMode
+    passwordPending bool
+    prompting bool
+    settingsHandler u64
+    rows cells.List<AccountRow>
+    pendingAccount Option<String>
+    pendingAdd bool
+    pendingPrefill Account
+}
+
+struct AuthenticatorWindow implements cells.Handle<AuthenticatorWindow> {
+    native Option<sinty.AppWindow>
+    cell cells.Cell<authenticatorWindowData>
+
+    fn Clone(self) AuthenticatorWindow { AuthenticatorWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other AuthenticatorWindow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppWindow { values.Must(self.native) }
+
+    fn App(self) AuthenticatorApp { cells.Read(self.cell, fn(data authenticatorWindowData) AuthenticatorApp { data.app.Clone() }) }
+
+    fn SetApp(self, value AuthenticatorApp) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Store(self) AccountStore { cells.Read(self.cell, fn(data authenticatorWindowData) AccountStore { data.store.Clone() }) }
+
+    fn SetStore(self, value AccountStore) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.store = value.Clone() }) }
+
+    fn Config(self) Config { cells.Read(self.cell, fn(data authenticatorWindowData) Config { data.config.Clone() }) }
+
+    fn SetConfig(self, value Config) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.config = value.Clone() }) }
+
+    fn Icons(self) IconCache { cells.Read(self.cell, fn(data authenticatorWindowData) IconCache { data.icons.Clone() }) }
+
+    fn SetIcons(self, value IconCache) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.icons = value.Clone() }) }
+
+    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data authenticatorWindowData) sit.Stack { values.Must(data.stack) }) }
+
+    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.stack = .Some(value) }) }
+
+    fn List(self) sit.ListBox { cells.Read(self.cell, fn(data authenticatorWindowData) sit.ListBox { values.Must(data.list) }) }
+
+    fn SetList(self, value sit.ListBox) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.list = .Some(value) }) }
+
+    fn ErrorPage(self) sinty.StatusPage { cells.Read(self.cell, fn(data authenticatorWindowData) sinty.StatusPage { values.Must(data.errorPage) }) }
+
+    fn SetErrorPage(self, value sinty.StatusPage) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.errorPage = .Some(value) }) }
+
+    fn NoResults(self) sinty.StatusPage { cells.Read(self.cell, fn(data authenticatorWindowData) sinty.StatusPage { values.Must(data.noResults) }) }
+
+    fn SetNoResults(self, value sinty.StatusPage) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.noResults = .Some(value) }) }
+
+    fn ListStack(self) sit.Stack { cells.Read(self.cell, fn(data authenticatorWindowData) sit.Stack { values.Must(data.listStack) }) }
+
+    fn SetListStack(self, value sit.Stack) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.listStack = .Some(value) }) }
+
+    fn AddBubble(self) sit.Button { cells.Read(self.cell, fn(data authenticatorWindowData) sit.Button { values.Must(data.addBubble) }) }
+
+    fn SetAddBubble(self, value sit.Button) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.addBubble = .Some(value) }) }
+
+    fn LockBubble(self) sit.Button { cells.Read(self.cell, fn(data authenticatorWindowData) sit.Button { values.Must(data.lockBubble) }) }
+
+    fn SetLockBubble(self, value sit.Button) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.lockBubble = .Some(value) }) }
+
+    fn SearchBubble(self) sinty.SearchBubble { cells.Read(self.cell, fn(data authenticatorWindowData) sinty.SearchBubble { values.Must(data.searchBubble) }) }
+
+    fn SetSearchBubble(self, value sinty.SearchBubble) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.searchBubble = .Some(value) }) }
+
+    fn UnlockEntry(self) sinty.EntryRow { cells.Read(self.cell, fn(data authenticatorWindowData) sinty.EntryRow { values.Must(data.unlockEntry) }) }
+
+    fn SetUnlockEntry(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.unlockEntry = .Some(value) }) }
+
+    fn UnlockPasswordBox(self) sit.Box { cells.Read(self.cell, fn(data authenticatorWindowData) sit.Box { values.Must(data.unlockPasswordBox) }) }
+
+    fn SetUnlockPasswordBox(self, value sit.Box) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.unlockPasswordBox = .Some(value) }) }
+
+    fn UnlockButton(self) sit.Button { cells.Read(self.cell, fn(data authenticatorWindowData) sit.Button { values.Must(data.unlockButton) }) }
+
+    fn SetUnlockButton(self, value sit.Button) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.unlockButton = .Some(value) }) }
+
+    fn UnlockError(self) sit.Label { cells.Read(self.cell, fn(data authenticatorWindowData) sit.Label { values.Must(data.unlockError) }) }
+
+    fn SetUnlockError(self, value sit.Label) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.unlockError = .Some(value) }) }
+
+    fn UnlockTitle(self) sit.Label { cells.Read(self.cell, fn(data authenticatorWindowData) sit.Label { values.Must(data.unlockTitle) }) }
+
+    fn SetUnlockTitle(self, value sit.Label) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.unlockTitle = .Some(value) }) }
+
+    fn OverlayRoot(self) sit.Overlay { cells.Read(self.cell, fn(data authenticatorWindowData) sit.Overlay { values.Must(data.overlayRoot) }) }
+
+    fn SetOverlayRoot(self, value sit.Overlay) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.overlayRoot = .Some(value) }) }
+
+    fn LastToast(self) sinty.LiveToast { cells.Read(self.cell, fn(data authenticatorWindowData) sinty.LiveToast { data.lastToast.Clone() }) }
+
+    fn SetLastToast(self, value sinty.LiveToast) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.lastToast = value.Clone() }) }
+
+    fn TickId(self) u32 { cells.Read(self.cell, fn(data authenticatorWindowData) u32 { data.tickId }) }
+
+    fn SetTickId(self, value u32) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.tickId = value }) }
+
+    fn IdleLockId(self) u32 { cells.Read(self.cell, fn(data authenticatorWindowData) u32 { data.idleLockId }) }
+
+    fn SetIdleLockId(self, value u32) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.idleLockId = value }) }
+
+    fn Filter(self) String { cells.Read(self.cell, fn(data authenticatorWindowData) String { strings.Copy(data.filter) }) }
+
+    fn SetFilter(self, value String) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.filter = strings.Copy(value) }) }
+
+    fn TagFilter(self) Option<String> { cells.Read(self.cell, fn(data authenticatorWindowData) Option<String> { cells.CopyOption(data.tagFilter) }) }
+
+    fn SetTagFilter(self, value Option<String>) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.tagFilter = cells.CopyOption(value) }) }
+
+    fn TagBar(self) sinty.ChipBar { cells.Read(self.cell, fn(data authenticatorWindowData) sinty.ChipBar { values.Must(data.tagBar) }) }
+
+    fn SetTagBar(self, value sinty.ChipBar) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.tagBar = .Some(value) }) }
+
+    fn ShownTags(self) cells.List<String> { cells.Read(self.cell, fn(data authenticatorWindowData) cells.List<String> { data.shownTags.Clone() }) }
+
+    fn SetShownTags(self, value cells.List<String>) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.shownTags = value.Clone() }) }
+
+    fn SecretWindows(self) cells.List<sit.Window> { cells.Read(self.cell, fn(data authenticatorWindowData) cells.List<sit.Window> { data.secretWindows.Clone() }) }
+
+    fn SetSecretWindows(self, value cells.List<sit.Window>) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.secretWindows = value.Clone() }) }
+
+    fn Locked(self) bool { cells.Read(self.cell, fn(data authenticatorWindowData) bool { data.locked }) }
+
+    fn SetLocked(self, value bool) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.locked = value }) }
+
+    fn Loaded(self) bool { cells.Read(self.cell, fn(data authenticatorWindowData) bool { data.loaded }) }
+
+    fn SetLoaded(self, value bool) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.loaded = value }) }
+
+    fn AppliedMode(self) LockMode { cells.Read(self.cell, fn(data authenticatorWindowData) LockMode { data.appliedMode }) }
+
+    fn SetAppliedMode(self, value LockMode) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.appliedMode = value }) }
+
+    fn PasswordPending(self) bool { cells.Read(self.cell, fn(data authenticatorWindowData) bool { data.passwordPending }) }
+
+    fn SetPasswordPending(self, value bool) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.passwordPending = value }) }
+
+    fn Prompting(self) bool { cells.Read(self.cell, fn(data authenticatorWindowData) bool { data.prompting }) }
+
+    fn SetPrompting(self, value bool) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.prompting = value }) }
+
+    fn SettingsHandler(self) u64 { cells.Read(self.cell, fn(data authenticatorWindowData) u64 { data.settingsHandler }) }
+
+    fn SetSettingsHandler(self, value u64) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.settingsHandler = value }) }
+
+    fn Rows(self) cells.List<AccountRow> { cells.Read(self.cell, fn(data authenticatorWindowData) cells.List<AccountRow> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<AccountRow>) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn PendingAccount(self) Option<String> { cells.Read(self.cell, fn(data authenticatorWindowData) Option<String> { cells.CopyOption(data.pendingAccount) }) }
+
+    fn SetPendingAccount(self, value Option<String>) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.pendingAccount = cells.CopyOption(value) }) }
+
+    fn PendingAdd(self) bool { cells.Read(self.cell, fn(data authenticatorWindowData) bool { data.pendingAdd }) }
+
+    fn SetPendingAdd(self, value bool) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.pendingAdd = value }) }
+
+    fn PendingPrefill(self) Account { cells.Read(self.cell, fn(data authenticatorWindowData) Account { data.pendingPrefill.Clone() }) }
+
+    fn SetPendingPrefill(self, value Account) void { self.cell.Edit(fn(&data authenticatorWindowData) void capture(value) { data.pendingPrefill = value.Clone() }) }
+
+    fn SecretsReady(self) bool {
+        return self.Loaded() && !self.Locked()
+    }
+
+    fn BuildLoading(self) sit.WidgetRef {
+        const box = sit.NewBox(sit.Orientation.Vertical, 12)
+        box.SetValign(sit.Align.Center)
+        box.SetHalign(sit.Align.Center)
+        const spinner = sit.NewSpinner()
+        spinner.SetSpinning(true)
+        spinner.SetSizeRequest(32, 32)
+        box.Append(spinner)
+        const label = sit.NewLabel(Tr("Opening the keyring…"))
+        label.AddCssClass("dim-label")
+        box.Append(label)
+        return box.AsWidget()
+    }
+
+    fn BuildWelcome(self) sit.WidgetRef {
+        const wp = sinty.NewWelcomePage("", "", "")
+        wp.SetAppIconName("dev.sinty.authenticator")
+        wp.SetTitle(Tr("Authenticator"))
+        wp.SetSubtitle(Tr("Two-factor codes, stored in the system keyring."))
+        const owner = self.Clone()
+        wp.AddAction("avatar-default", Tr("Add Account"), Tr("Enter a secret key or paste a setup link"), fn() void capture($owner) {
+            owner.EditAccount(NoAccount(), NoAccount())
+        })
+        const owner2 = self.Clone()
+        wp.AddAction("folder-download", Tr("Import"), Tr("Aegis backups, also encrypted ones, andOTP, Google Authenticator or a list of links"), fn() void capture($owner2) {
+            owner2.ImportFile()
+        })
+        if Available() {
+            const owner3 = self.Clone()
+            wp.AddAction("image-x-generic", Tr("Scan a QR Code"), Tr("Read a QR code from a screenshot or picture"), fn() void capture($owner3) {
+                owner3.ImportQr()
+            })
+        }
+        return wp.AsWidget()
+    }
+
+    fn BuildList(self) sit.WidgetRef {
+        self.SetList(sit.NewListBox())
+        self.List().SetSelectionMode(sit.SelectionMode.None)
+        self.List().AddCssClass("auth-list")
+        self.List().SetActivateOnSingleClick(true)
+        const owner = self.Clone()
+        self.List().SetFilterFunc(fn(row sit.ListBoxRow) bool capture($owner) {
+            owner.Matches(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:252", "cast from Sit.ListBoxRow to Singularity.Apps.Authenticator.AccountRow").Account())
+        })
+        const owner2 = self.Clone()
+        discard self.List().OnRowActivated(fn(row sit.ListBoxRow) void capture($owner2) {
+            owner2.CopyCode(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:253", "cast from Sit.ListBoxRow to Singularity.Apps.Authenticator.AccountRow"))
+        })
+        const holder = sit.NewBox(sit.Orientation.Vertical, 0)
+        holder.SetMarginTop(64)
+        holder.SetMarginBottom(24)
+        holder.SetMarginStart(16)
+        holder.SetMarginEnd(16)
+        self.SetTagBar(sinty.NewHandledChipBar())
+        self.TagBar().SetEllipsizeLabels(false)
+        self.TagBar().SetBarStyle(sinty.ChipBarStyle.Filter)
+        self.TagBar().Root.SetMarginBottom(8)
+        self.TagBar().Root.SetVisible(false)
+        const owner3 = self.Clone()
+        discard self.TagBar().OnActivated(fn(id String) void capture($owner3) {
+            owner3.ApplyTagFilter(.None if id == "" else .Some(strings.Copy(id)))
+        })
+        const owner4 = self.Clone()
+        discard self.TagBar().OnContextRequested(fn(id String) void capture($owner4) {
+            owner4.TagMenu(id)
+        })
+        holder.Append(self.TagBar().Root)
+        holder.Append(self.List())
+        const scroll = sit.NewScrolledWindow()
+        const policy = scroll.GetPolicy()
+        scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+        scroll.SetChild(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:270", "widget from Singularity.Widgets.Clamp"))
+        sinty.ApplyViewEdge(scroll)
+        self.SetNoResults(sinty.NewStatusPage("", "", ""))
+        self.NoResults().SetIconName("system-search")
+        self.NoResults().SetTitle(Tr("No Accounts Found"))
+        self.NoResults().SetDescription(Tr("Search by provider, account name or tag."))
+        const clear = sit.NewButtonWithLabel(Tr("Clear Search"))
+        clear.AddCssClass("pill")
+        clear.AddCssClass("suggested-action")
+        clear.SetHalign(sit.Align.Center)
+        const owner5 = self.Clone()
+        discard clear.OnClicked(fn() void capture($owner5) {
+            owner5.SearchBubble().Clear()
+        })
+        self.NoResults().SetChild(.Some(clear.AsWidget()))
+        self.SetListStack(sit.NewStack())
+        discard self.ListStack().AddNamed(scroll, "list")
+        discard self.ListStack().AddNamed(self.NoResults().Root, "none")
+        return self.ListStack().AsWidget()
+    }
+
+    fn BuildLocked(self) sit.WidgetRef {
+        const box = sit.NewBox(sit.Orientation.Vertical, 14)
+        box.SetValign(sit.Align.Center)
+        box.SetHalign(sit.Align.Center)
+        box.SetMarginStart(24)
+        box.SetMarginEnd(24)
+        const icon = sit.NewImageFromIconName("dev.sinty.authenticator")
+        icon.SetPixelSize(96)
+        box.Append(icon)
+        self.SetUnlockTitle(sit.NewLabel(Tr("Authenticator Is Locked")))
+        self.UnlockTitle().AddCssClass("title-1")
+        self.UnlockTitle().SetWrap(true)
+        self.UnlockTitle().SetJustify(sit.Justification.Center)
+        box.Append(self.UnlockTitle())
+        self.SetUnlockPasswordBox(sit.NewBox(sit.Orientation.Vertical, 8))
+        const group = sinty.NewPreferencesGroup("")
+        const place = group.AsWidget()
+        place.SetSizeRequest(320, place.GetSizeRequest()[1])
+        self.SetUnlockEntry(sinty.NewPasswordRow(Tr("Password"), ""))
+        const owner = self.Clone()
+        discard self.UnlockEntry().Entry.OnActivate(fn() void capture($owner) {
+            owner.TryUnlock()
+        })
+        const owner2 = self.Clone()
+        discard self.UnlockEntry().OnChanged(fn() void capture($owner2) {
+            owner2.UnlockError().SetVisible(false)
+        })
+        group.AddRow(self.UnlockEntry().AsWidget())
+        self.UnlockPasswordBox().Append(group.AsWidget())
+        box.Append(self.UnlockPasswordBox())
+        self.SetUnlockError(sit.NewLabel(Tr("Wrong password")))
+        self.UnlockError().AddCssClass("error")
+        self.UnlockError().SetVisible(false)
+        box.Append(self.UnlockError())
+        self.SetUnlockButton(sit.NewButtonWithLabel(Tr("Unlock")))
+        self.UnlockButton().AddCssClass("pill")
+        self.UnlockButton().AddCssClass("suggested-action")
+        self.UnlockButton().SetHalign(sit.Align.Center)
+        const place2 = self.UnlockButton()
+        place2.SetSizeRequest(160, place2.GetSizeRequest()[1])
+        const owner3 = self.Clone()
+        discard self.UnlockButton().OnClicked(fn() void capture($owner3) {
+            owner3.TryUnlock()
+        })
+        box.Append(self.UnlockButton())
+        return box.AsWidget()
+    }
+
+    fn BuildError(self) sit.WidgetRef {
+        self.SetErrorPage(sinty.NewStatusPage("", "", ""))
+        self.ErrorPage().SetIconName("dialog-error")
+        self.ErrorPage().SetTitle(Tr("The Keyring Is Not Available"))
+        const retry = sit.NewButtonWithLabel(Tr("Try Again"))
+        retry.AddCssClass("pill")
+        retry.AddCssClass("suggested-action")
+        retry.SetHalign(sit.Align.Center)
+        const owner2 = self.Clone()
+        discard retry.OnClicked(fn() void capture($owner2) {
+            owner2.ShowPage("loading")
+            const owner = owner2.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.Start()
+            })
+        })
+        self.ErrorPage().SetChild(.Some(retry.AsWidget()))
+        return self.ErrorPage().AsWidget()
+    }
+
+    fn InstallActions(self) void {
+        const items = cells.NewList<Unported_GLib_ActionEntry>(fn(value Unported_GLib_ActionEntry) Unported_GLib_ActionEntry { value }, fn(left Unported_GLib_ActionEntry, right Unported_GLib_ActionEntry) bool { false })
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:345", "initializer list for void"))
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:346", "initializer list for void"))
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:347", "initializer list for void"))
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:348", "initializer list for void"))
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:349", "initializer list for void"))
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:350", "initializer list for void"))
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:351", "initializer list for void"))
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:352", "initializer list for void"))
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:353", "initializer list for void"))
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:354", "initializer list for void"))
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:355", "initializer list for void"))
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:356", "initializer list for void"))
+        items.Add(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:357", "initializer list for void"))
+        const entries = items.Clone()
+        unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:362", "call GLib.ActionMap.add_action_entries")
+        const qr = values.Must(self.base().Window.AsApplicationWindow()).LookupAction("import-qr")
+        if !qr.IsNone() {
+            values.Must(qr).SetEnabled(Available())
+        }
+        self.SyncLockActions()
+    }
+
+    fn SyncLockActions(self) void {
+        const change = values.Must(self.base().Window.AsApplicationWindow()).LookupAction("change-password")
+        if !change.IsNone() {
+            values.Must(change).SetEnabled(self.AppliedMode() == LockMode.Password && !self.Locked() && self.Loaded())
+        }
+        const lockAction = values.Must(self.base().Window.AsApplicationWindow()).LookupAction("lock")
+        if !lockAction.IsNone() {
+            values.Must(lockAction).SetEnabled(self.AppliedMode() != LockMode.None && !self.Locked() && self.Loaded())
+        }
+        const usable = !self.Locked() && self.Loaded()
+        for name in cells.TextsOf(["add", "import", "export", "backup", "refresh-icons"]).Items() {
+            const actionValue = values.Must(self.base().Window.AsApplicationWindow()).LookupAction(name)
+            if !actionValue.IsNone() {
+                values.Must(actionValue).SetEnabled(usable)
+            }
+        }
+        for name2 in cells.TextsOf(["tag-all", "tag-next", "tag-previous"]).Items() {
+            const actionValue = values.Must(self.base().Window.AsApplicationWindow()).LookupAction(name2)
+            if !actionValue.IsNone() {
+                values.Must(actionValue).SetEnabled(usable && self.ShownTags().Size() > 0)
+            }
+        }
+        const findAction = values.Must(self.base().Window.AsApplicationWindow()).LookupAction("find")
+        if !findAction.IsNone() {
+            values.Must(findAction).SetEnabled(usable && self.Stack().GetVisibleChildName() == "list")
+        }
+        const qrAction = values.Must(self.base().Window.AsApplicationWindow()).LookupAction("import-qr")
+        if !qrAction.IsNone() {
+            values.Must(qrAction).SetEnabled(usable && Available())
+        }
+    }
+
+    fn OnSettingChanged(self, key String) void {
+        if key == "lock-mode" {
+            if !self.Locked() && self.Loaded() {
+                self.ApplyLockMode()
+            }
+        }
+        if key == "lock-minutes" {
+            self.ScheduleIdleLock()
+        }
+        if key == "download-icons" {
+            if !self.Config().Favicons() {
+                self.Icons().Clear()
+            }
+            if !self.Locked() && self.Loaded() {
+                self.Rebuild()
+            }
+        }
+    }
+
+    fn ApplyLockMode(self) void {
+        if self.Prompting() return
+        const wanted = self.Config().LockMode()
+        if wanted == self.AppliedMode() {
+            self.SyncLockState()
+            return
+        }
+        if wanted == LockMode.Password {
+            if !self.base().Window.GetMapped() {
+                self.SetPasswordPending(true)
+                return
+            }
+            self.SetPrompting(true)
+            const owner = self.Clone()
+            const owner2 = self.Clone()
+            self.AskNewPassword(self.base().Window, NewValidator(fn() void capture($owner) {
+                owner.SetPrompting(false)
+                owner.SetAppliedMode(LockMode.Password)
+                owner.ShowToast(Tr("Password set"))
+                owner.ApplyLockMode()
+            }), NewValidator(fn() void capture($owner2) {
+                owner2.SetPrompting(false)
+                if owner2.Config().LockMode() == LockMode.Password {
+                    owner2.Config().SetLockMode(owner2.AppliedMode())
+                } else {
+                    owner2.ApplyLockMode()
+                }
+                owner2.SyncLockState()
+            }))
+            return
+        }
+        if self.AppliedMode() == LockMode.Password {
+            fibers.Start(fn() void {
+                discard StoreLock(.None)
+            })
+        }
+        self.SetAppliedMode(wanted)
+        self.SyncLockState()
+    }
+
+    fn SyncLockState(self) void {
+        self.LockBubble().SetVisible(self.AppliedMode() != LockMode.None && !self.Locked() && self.Loaded() && (self.Stack().GetVisibleChildName() == "list" || self.Stack().GetVisibleChildName() == "welcome"))
+        self.SyncLockActions()
+        self.ScheduleIdleLock()
+    }
+
+    fn ShowPage(self, name String) void {
+        self.Stack().SetVisibleChildName(name)
+        const listPage = name == "list"
+        const usable = name == "list" || name == "welcome"
+        self.AddBubble().SetVisible(usable)
+        self.SearchBubble().Root.SetVisible(listPage)
+        self.LockBubble().SetVisible(usable && self.AppliedMode() != LockMode.None)
+        self.SyncLockActions()
+        if name != "list" && self.Filter() != "" {
+            self.SearchBubble().Clear()
+        }
+    }
+
+    fn Start(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = Check() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowKeyringError(e)
+                return
+            }
+            None: {}
+        }
+        self.SetAppliedMode(self.Config().LockMode())
+        if self.AppliedMode() == LockMode.Password {
+            var stored Option<String> = .None
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = LookupLock() else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                stored = cells.CopyOption(got)
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    self.ShowKeyringError(e)
+                    return
+                }
+                None: {}
+            }
+            if stored.IsNone() {
+                self.SetAppliedMode(LockMode.None)
+            }
+        }
+        if self.AppliedMode() != LockMode.None {
+            self.EnterLocked()
+            return
+        }
+        self.LoadSecrets()
+    }
+
+    fn ShowKeyringError(self, e values.Fault) void {
+        self.SetLocked(false)
+        self.SetLoaded(false)
+        const isLocked = e.Matches("Singularity.Apps.Authenticator.KeyringError.LOCKED")
+        self.ErrorPage().SetTitle(Tr("The Keyring Is Locked") if isLocked else Tr("The Keyring Is Not Available"))
+        self.ErrorPage().SetDescription(Tr("Unlock the keyring to show your codes.") if isLocked else i18n.Fill1(Tr("Secret keys live in the system keyring. Start the keyring service and try again.\n\n%s"), e.Message))
+        self.ShowPage("error")
+    }
+
+    fn LoadSecrets(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Store().UnlockSecrets() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowKeyringError(e)
+                return
+            }
+            None: {}
+        }
+        self.SetLocked(false)
+        self.SetLoaded(true)
+        self.Rebuild()
+        self.RevealPending()
+        if self.AppliedMode() != LockMode.Password && self.Config().LockMode() != LockMode.Password {
+            fibers.Start(fn() void {
+                discard StoreLock(.None)
+            })
+        }
+        self.ApplyLockMode()
+        self.SyncLockState()
+    }
+
+    fn Rebuild(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.List().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.List().Remove(values.Must(child))
+        }
+        self.Rows().Clear()
+        for a in self.Store().Sorted().Items() {
+            const domain = DomainFor(a.Issuer())
+            const tex = self.Icons().GetIcon(cells.OrEmpty(domain), self.Config().Favicons()) if !domain.IsNone() else .None
+            const row = NewAccountRow(a, tex)
+            const owner = self.Clone()
+            const row2 = row.Clone()
+            discard row.OnNextRequested(fn() void capture($owner, $row2) {
+                owner.NextCode(row2)
+            })
+            const click = sit.NewGestureClick()
+            click.SetButton(3)
+            const owner2 = self.Clone()
+            const row3 = row.Clone()
+            discard click.OnPressed(fn(n i32, x f64, y f64) void capture($owner2, $row3) {
+                owner2.RowMenu(row3, x, y)
+            })
+            row.base().AddController(click)
+            const press = sit.NewGestureLongPress()
+            const owner3 = self.Clone()
+            const row4 = row.Clone()
+            discard press.OnPressed(fn(x f64, y f64) void capture($owner3, $row4) {
+                owner3.RowMenu(row4, x, y)
+            })
+            row.base().AddController(press)
+            const keys = sit.NewEventControllerKey()
+            const owner4 = self.Clone()
+            const row5 = row.Clone()
+            discard keys.OnKeyPressed(fn(val u32, code u32, stateValue u32) bool capture($owner4, $row5) {
+                if val == sit.KeyMenu() || val == sit.KeyF10() && (stateValue & sit.ModifierTypeShiftMask()) != 0 {
+                    owner4.RowMenu(row5, f64.From(row5.base().GetWidth() / 2), f64.From(row5.base().GetHeight() / 2))
+                    return true
+                }
+                if val == sit.KeyDelete() {
+                    owner4.ConfirmDelete(row5.Account())
+                    return true
+                }
+                return false
+            })
+            row.base().AddController(keys)
+            self.Rows().Add(row.Clone())
+            self.List().Append(row.base())
+        }
+        self.RebuildTags()
+        if !self.Loaded() || self.Locked() return
+        self.ShowPage("welcome" if self.Store().Items().Size() == 0 else "list")
+        self.SyncEmptySearch()
+        self.Tick()
+    }
+
+    fn SyncEmptySearch(self) void {
+        if self.Filter() == "" {
+            self.ListStack().SetVisibleChildName("list")
+            return
+        }
+        var any = false
+        for r in self.Rows().Items() {
+            if self.Matches(r.Account()) {
+                any = true
+                break
+            }
+        }
+        self.ListStack().SetVisibleChildName("list" if any else "none")
+    }
+
+    fn Matches(self, a Account) bool {
+        if !self.TagFilter().IsNone() && !a.HasTag(cells.OrEmpty(self.TagFilter())) return false
+        if self.Filter() == "" return true
+        if strings.Contains(values.Down(a.Issuer()), self.Filter()) || strings.Contains(values.Down(a.Name()), self.Filter()) return true
+        for t in a.Tags().Items() {
+            if strings.Contains(values.Down(t), self.Filter()) return true
+        }
+        return false
+    }
+
+    fn RebuildTags(self) void {
+        const tags = self.Store().AllTags()
+        if !self.TagFilter().IsNone() {
+            var kept Option<String> = .None
+            for t in tags.Items() {
+                if platform.CaseFold(t) == platform.CaseFold(cells.OrEmpty(self.TagFilter())) {
+                    kept = .Some(strings.Copy(t))
+                }
+            }
+            self.SetTagFilter(cells.CopyOption(kept))
+        }
+        var same = tags.Size() == self.ShownTags().Size()
+        var i = 0
+        while same && i < tags.Size() {
+            same = tags.At(i) == self.ShownTags().At(i)
+            i += 1
+        }
+        if !same {
+            self.TagBar().Remove("")
+            for t in self.ShownTags().Items() {
+                self.TagBar().Remove(t)
+            }
+            self.SetShownTags(tags.Copy())
+            if tags.Size() > 0 {
+                self.TagBar().Add("", Tr("All"))
+                self.TagBar().SetChipClosable("", false)
+                for t2 in tags.Items() {
+                    self.TagBar().Add(t2, t2)
+                    self.TagBar().SetChipClosable(t2, false)
+                }
+            }
+        }
+        self.TagBar().Root.SetVisible(tags.Size() > 0)
+        self.TagBar().SetActive(cells.Or(self.TagFilter(), ""))
+        self.SyncLockActions()
+    }
+
+    fn ApplyTagFilter(self, tag Option<String>) void {
+        self.SetTagFilter(cells.CopyOption(tag))
+        self.TagBar().SetActive(cells.Or(tag, ""))
+        self.List().InvalidateFilter()
+        self.SyncEmptySearch()
+    }
+
+    fn StepTag(self, delta i32) void {
+        if self.ShownTags().Size() == 0 return
+        const n = self.ShownTags().Size() + 1
+        var at = 0
+        var i = 0
+        while !self.TagFilter().IsNone() && i < self.ShownTags().Size() {
+            if cells.IsText(self.TagFilter(), self.ShownTags().At(i)) {
+                at = i + 1
+            }
+            i += 1
+        }
+        at = ((at + delta) % n + n) % n
+        self.ApplyTagFilter(.None if at == 0 else .Some(self.ShownTags().At(at - 1)))
+    }
+
+    fn TagMenu(self, tag String) void {
+        if tag == "" return
+        const chip = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:612", "call Singularity.Widgets.ChipBar.get_chip_widget on Singularity.Widgets.ChipBar")
+        if chip.IsNone() return
+        const menu = sinty.NewContextMenu(values.Must(chip).AsWidget())
+        const owner = self.Clone()
+        const tag2 = strings.Copy(tag)
+        menu.AddItem(Tr("Rename Tag…"), "document-edit-symbolic", fn() void capture($owner, $tag2) {
+            owner.RenameTag(tag2)
+        })
+        menu.AddSeparator()
+        const owner2 = self.Clone()
+        const tag3 = strings.Copy(tag)
+        menu.AddStyledItem(Tr("Remove Tag"), "user-trash-symbolic", "destructive", fn() void capture($owner2, $tag3) {
+            owner2.ConfirmRemoveTag(tag3)
+        })
+        discard menu.Popover.OnClosed(fn() void capture(menu) {
+            discard sit.AddIdle(200, fn() bool capture(menu) {
+                menu.Popover.Unparent()
+                return false
+            })
+        })
+        menu.Popup()
+    }
+
+    fn RenameTag(self, tag String) void {
+        const dlg = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), Tr("Rename Tag"), "", "", Tr("Rename"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetModal(true)
+        const group = sinty.NewPreferencesGroup("")
+        const entry = sinty.NewEntryRow(Tr("Name"), "")
+        entry.Entry.SetText(strings.Copy(tag))
+        group.AddRow(entry.AsWidget())
+        dlg.CustomArea().Append(group.AsWidget())
+        discard entry.OnChanged(fn() void capture(dlg, entry) {
+            dlg.SetPrimarySensitive(AccountCleanTag(entry.Entry.GetText()) != "")
+        })
+        const owner = self.Clone()
+        const tag2 = strings.Copy(tag)
+        discard entry.Entry.OnActivate(fn() void capture(entry, dlg, $owner, $tag2) {
+            if AccountCleanTag(entry.Entry.GetText()) == "" return
+            const name = entry.Entry.GetText()
+            dlg.CloseDialog()
+            owner.ApplyRename(tag2, name)
+        })
+        const owner2 = self.Clone()
+        const tag3 = strings.Copy(tag)
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner2, $tag3, entry) {
+            if r.Same(sinty.ConfirmResponse.Primary) {
+                owner2.ApplyRename(tag3, entry.Entry.GetText())
+            }
+        })
+        dlg.Present()
+        discard entry.Row.GrabFocus()
+    }
+
+    fn ApplyRename(self, tag String, text String) void {
+        const name = AccountCleanTag(text)
+        if name == "" || name == tag return
+        if cells.IsText(self.TagFilter(), tag) {
+            self.SetTagFilter(.Some(strings.Copy(name)))
+        }
+        self.Store().RenameTag(tag, name)
+    }
+
+    fn ConfirmRemoveTag(self, tag String) void {
+        const dlg = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), i18n.Fill1(Tr("Remove the Tag %s?"), tag), "", Tr("Removes the tag from every account. Accounts stay."), Tr("Remove"), sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetModal(true)
+        const owner = self.Clone()
+        const tag2 = strings.Copy(tag)
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, $tag2) {
+            if !r.Same(sinty.ConfirmResponse.Primary) return
+            if cells.IsText(owner.TagFilter(), tag2) {
+                owner.SetTagFilter(.None)
+            }
+            owner.Store().RemoveTag(tag2)
+        })
+        dlg.Present()
+    }
+
+    fn Tick(self) void {
+        if self.Locked() || !self.Loaded() return
+        const now = platform.DateTimeNowUtc().ToUnix()
+        for r in self.Rows().Items() {
+            r.Tick(now)
+        }
+    }
+
+    fn CopyCode(self, row AccountRow) void {
+        const code = row.CurrentCode()
+        if code.IsNone() {
+            self.ShowToast(Tr("This account has no secret key"))
+            return
+        }
+        const clipboard = self.base().Window.GetClipboard()
+        AuthenticatorWindowSetSecret(clipboard, cells.OrEmpty(code))
+        self.ShowToast(Tr("Code copied"))
+        if !self.Config().ClearClipboard() return
+        const code3 = cells.CopyOption(code)
+        discard sit.AddTimeoutSeconds(0, 45, fn() bool capture(clipboard, $code3) {
+            const code2 = cells.CopyOption(code3)
+            fibers.Start(fn() void capture(clipboard, $code2) {
+                unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:685", "ReadTextAsync wants cancellation Option<concurrent.Cancellation>, ready fn(Clipboard, $ClipboardReadResult) void")
+                var failure Option<values.Fault> = .None
+                while true {
+                    const now =
+                    if cells.SameOption(now, code2) {
+                        clipboard.SetText("")
+                    }
+                    break
+                }
+            })
+            return false
+        })
+    }
+
+    fn RevealWhenReady(self, id String) void {
+        self.SetPendingAccount(.Some(strings.Copy(id)))
+        self.RevealPending()
+    }
+
+    fn AddPrefilledWhenReady(self, account Account) void {
+        self.SetPendingPrefill(account.Clone())
+        self.SetPendingAdd(true)
+        self.RevealPending()
+    }
+
+    fn AddWhenReady(self) void {
+        self.SetPendingAdd(true)
+        self.RevealPending()
+    }
+
+    fn RevealPending(self) void {
+        if self.PendingAdd() && self.SecretsReady() {
+            self.SetPendingAdd(false)
+            const prefill = self.PendingPrefill()
+            self.SetPendingPrefill(NoAccount())
+            self.EditAccount(NoAccount(), prefill)
+        }
+        if self.PendingAccount().IsNone() || !self.base().Window.IsActive() || !self.SecretsReady() return
+        const id = self.PendingAccount()
+        self.SetPendingAccount(.None)
+        for r in self.Rows().Items() {
+            if cells.IsText(id, r.Account().IdValue()) {
+                if self.Filter() != "" {
+                    self.SearchBubble().Clear()
+                }
+                self.ApplyTagFilter(.None)
+                self.base().Window.SetFocusVisible(true)
+                discard r.base().GrabFocus()
+                self.ShowToast(i18n.Fill1(Tr("Press Enter to copy the code for %s"), r.Account().Title()))
+                return
+            }
+        }
+    }
+
+    fn SaveMigration(self) appcore.Variant {
+        const d = appcore.NewVariantDict(appcore.NoVariant())
+        d.InsertValue("tag", appcore.VariantString(cells.Or(self.TagFilter(), "")))
+        return d.End()
+    }
+
+    fn RestoreMigration(self, data appcore.Variant) void {
+        const d = appcore.NewVariantDict(data)
+        const found = d.LookupValue("tag", "s")
+        const tag = (found.Clone() if !found.IsNull() else appcore.VariantString("")).GetString()
+        self.SetTagFilter(.Some(strings.Copy(tag)) if tag != "" else .None)
+        if self.Loaded() {
+            self.RebuildTags()
+        }
+    }
+
+    fn ToggleFavorite(self, a Account) void {
+        if !a.Favorite() {
+            var count = 0
+            for other in self.Store().Items().Items() {
+                if other.Favorite() {
+                    count += 1
+                }
+            }
+            if count >= AuthenticatorAppDockFavorites() {
+                self.ShowToast(Tr("The dock menu holds up to three accounts"))
+                return
+            }
+        }
+        a.SetFavorite(!a.Favorite())
+        self.Store().UpdateMeta(a)
+        self.ShowToast(Tr("Added to the dock menu") if a.Favorite() else Tr("Removed from the dock menu"))
+    }
+
+    fn NextCode(self, row AccountRow) void {
+        row.Account().SetCounter(values.AddU64(row.Account().Counter(), 1))
+        self.Store().UpdateMeta(row.Account())
+    }
+
+    fn RowMenu(self, row AccountRow, x f64, y f64) void {
+        const a = row.Account()
+        const menu = sinty.NewContextMenu(row.base())
+        menu.Popover.SetPointingTo(.Some(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:778", "initializer list for Sit.Rectangle")))
+        const owner = self.Clone()
+        const row2 = row.Clone()
+        menu.AddItem(Tr("Copy Code"), "edit-copy-symbolic", fn() void capture($owner, $row2) {
+            owner.CopyCode(row2)
+        })
+        if a.Kind() == Kind.Hotp {
+            const owner2 = self.Clone()
+            const row3 = row.Clone()
+            menu.AddItem(Tr("Next Code"), "view-refresh-symbolic", fn() void capture($owner2, $row3) {
+                owner2.NextCode(row3)
+            })
+        }
+        const owner2 = self.Clone()
+        const a2 = a.Clone()
+        menu.AddItem(Tr("Edit"), "document-edit-symbolic", fn() void capture($owner2, $a2) {
+            owner2.EditAccount(a2, NoAccount())
+        })
+        const owner3 = self.Clone()
+        const a3 = a.Clone()
+        menu.AddItem(Tr("Remove from Dock Menu") if a.Favorite() else Tr("Add to Dock Menu"), "non-starred-symbolic" if a.Favorite() else "starred-symbolic", fn() void capture($owner3, $a3) {
+            owner3.ToggleFavorite(a3)
+        })
+        if a.Secret() != "" {
+            const owner4 = self.Clone()
+            const a4 = a.Clone()
+            menu.AddItem(Tr("Show QR Code"), "phone-symbolic", fn() void capture($owner4, $a4) {
+                owner4.ShowQr(a4)
+            })
+            const owner5 = self.Clone()
+            const a5 = a.Clone()
+            menu.AddItem(Tr("Copy Setup Link"), "insert-link-symbolic", fn() void capture($owner5, $a5) {
+                AuthenticatorWindowSetSecret(owner5.base().Window.GetClipboard(), a5.ToUri())
+                owner5.ShowToast(Tr("Setup link copied. It contains the secret key."))
+            })
+        }
+        menu.AddSeparator()
+        const owner4 = self.Clone()
+        const a4 = a.Clone()
+        menu.AddStyledItem(Tr("Delete"), "user-trash-symbolic", "destructive", fn() void capture($owner4, $a4) {
+            owner4.ConfirmDelete(a4)
+        })
+        discard menu.Popover.OnClosed(fn() void capture(menu) {
+            discard sit.AddIdle(200, fn() bool capture(menu) {
+                menu.Popover.Unparent()
+                return false
+            })
+        })
+        menu.Popup()
+    }
+
+    fn ConfirmDelete(self, a Account) void {
+        const dlg = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), i18n.Fill1(Tr("Delete %s?"), a.Title()), "user-trash-symbolic", Tr("Deletes the secret key from the keyring. Keep another device or recovery codes for this account."), Tr("Delete"), sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetModal(true)
+        const a3 = a.Clone()
+        const owner2 = self.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($a3, $owner2) {
+            if r.Same(sinty.ConfirmResponse.Primary) {
+                const owner = owner2.Clone()
+                const a2 = a3.Clone()
+                fibers.Start(fn() void capture($owner, $a2) {
+                    owner.Store().Remove(a2)
+                })
+            }
+        })
+        dlg.Present()
+    }
+
+    fn EditAccount(self, existing Account, prefill Account) void {
+        const isNew = existing.IsNull()
+        const a = (prefill.Copy() if !prefill.IsNull() else NewAccount()) if isNew else existing.Copy()
+        const dlg = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), Tr("Add Account") if isNew else Tr("Edit Account"), "", "", Tr("Add") if isNew else Tr("Save"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetModal(true)
+        dlg.Dialog.Window.SetDefaultSize(460, 0)
+        const linkGroup = sinty.NewPreferencesGroup("")
+        const link = sinty.NewEntryRow(Tr("Setup Link"), "")
+        link.Action().SetSubtitle(Tr("Paste an otpauth:// link to fill in everything"))
+        linkGroup.AddRow(link.AsWidget())
+        if isNew {
+            dlg.CustomArea().Append(linkGroup.AsWidget())
+        }
+        const group = sinty.NewPreferencesGroup("")
+        const issuer = sinty.NewEntryRow(Tr("Provider"), "")
+        issuer.Entry.SetText(a.Issuer())
+        const name = sinty.NewEntryRow(Tr("Account"), "")
+        name.Entry.SetText(a.Name())
+        const secret = sinty.NewPasswordRow(Tr("Secret Key"), "")
+        secret.Entry.SetText(a.Secret())
+        group.AddRow(issuer.AsWidget())
+        group.AddRow(name.AsWidget())
+        group.AddRow(secret.AsWidget())
+        dlg.CustomArea().Append(group.AsWidget())
+        const tagGroup = sinty.NewPreferencesGroup("")
+        const tags = sinty.NewEntryRow(Tr("Tags"), "")
+        tags.Action().SetSubtitle(Tr("Separate tags with commas, for example Work, Personal"))
+        tags.Entry.SetText(a.TagsText())
+        tagGroup.AddRow(tags.AsWidget())
+        dlg.CustomArea().Append(tagGroup.AsWidget())
+        const kinds = cells.TextsOf([Tr("Time-Based (TOTP)"), Tr("Counter-Based (HOTP)"), Tr("Steam Guard")])
+        const algs = cells.TextsOf(["SHA-1", "SHA-256", "SHA-512"])
+        const advanced = sinty.NewPreferencesGroup("")
+        const expander = sinty.NewExpanderRow(Tr("Advanced"), Tr("Type, algorithm, digits and period"), "")
+        const kindRow = sinty.NewSelectionRow(Tr("Type"), values.PlainTexts(kinds), kinds.At(a.Kind().Value()))
+        const algRow = sinty.NewSelectionRow(Tr("Algorithm"), values.PlainTexts(algs), algs.At(a.Algorithm().Value()))
+        const digitsRow = sinty.NewSpinRow(Tr("Digits"), "", 6.0, 8.0, 1.0, f64.From(numeric.ClampInt(a.Digits(), 6, 8)))
+        const periodRow = sinty.NewSpinRow(Tr("Period"), Tr("Seconds each code is valid"), 1.0, 3600.0, 1.0, f64.From(a.Period()))
+        const counterRow = sinty.NewSpinRow(Tr("Counter"), Tr("Number of codes already used"), 0.0, 999999999.0, 1.0, values.RealOfU64(a.Counter()))
+        expander.AddRow(kindRow.AsWidget())
+        expander.AddRow(algRow.AsWidget())
+        expander.AddRow(digitsRow.AsWidget())
+        expander.AddRow(periodRow.AsWidget())
+        expander.AddRow(counterRow.AsWidget())
+        advanced.AddRow(expander.AsWidget())
+        dlg.CustomArea().Append(advanced.AsWidget())
+        const hint = sit.NewLabel("")
+        hint.AddCssClass("dim-label")
+        hint.AddCssClass("caption")
+        hint.SetWrap(true)
+        hint.SetMaxWidthChars(46)
+        hint.SetJustify(sit.Justification.Center)
+        dlg.CustomArea().Append(hint)
+        if isNew && Available() {
+            const scan = sit.NewButtonWithLabel(Tr("Scan QR Code from an Image…"))
+            scan.AddCssClass("flat")
+            scan.SetHalign(sit.Align.Center)
+            const owner = self.Clone()
+            discard scan.OnClicked(fn() void capture(dlg, $owner) {
+                dlg.CloseDialog()
+                owner.ImportQr()
+            })
+            dlg.CustomArea().Append(scan)
+        }
+        const a2 = a.Clone()
+        const kinds2 = kinds.Clone()
+        const algs2 = algs.Clone()
+        const validate = NewValidator(fn() void capture($a2, issuer, name, secret, tags, $kinds2, kindRow, $algs2, algRow, digitsRow, periodRow, counterRow, dlg, hint) {
+            a2.SetIssuer(cells.Strip(issuer.Entry.GetText()))
+            a2.SetName(cells.Strip(name.Entry.GetText()))
+            a2.SetSecret(Clean(secret.Entry.GetText()))
+            a2.SetTagsText(tags.Entry.GetText())
+            for i in range(0, kinds2.Size(), 1) {
+                if strings.Equal(kindRow.CurrentValue(), kinds2.At(i)) {
+                    a2.SetKind(KindOf(i))
+                }
+            }
+            for i in range(0, algs2.Size(), 1) {
+                if strings.Equal(algRow.CurrentValue(), algs2.At(i)) {
+                    a2.SetAlgorithm(AlgorithmOf(i))
+                }
+            }
+            a2.SetDigits(values.IntOfF64(digitsRow.Spin.GetValue()))
+            a2.SetPeriod(values.IntOfF64(periodRow.Spin.GetValue()))
+            a2.SetCounter(values.UlongOfF64(counterRow.Spin.GetValue()))
+            const steam = a2.Kind() == Kind.Steam
+            algRow.AsWidget().SetVisible(!steam)
+            digitsRow.Row.SetVisible(!steam)
+            periodRow.Row.SetVisible(a2.Kind() == Kind.Totp)
+            counterRow.Row.SetVisible(a2.Kind() == Kind.Hotp)
+            var problem Option<String> = .None
+            if a2.Issuer() == "" && a2.Name() == "" {
+                problem = .Some(Tr("Enter the provider or the account name."))
+            } else {
+                if cells.Strip(secret.Entry.GetText()) == "" {
+                    problem = .Some(Tr("Enter the secret key shown by the provider when you turned on two-factor sign-in."))
+                } else {
+                    problem = a2.Validate()
+                }
+            }
+            dlg.SetPrimarySensitive(problem.IsNone())
+            if !problem.IsNone() {
+                hint.SetLabel(cells.OrEmpty(problem))
+            } else {
+                const code = cells.Or(a2.Code(platform.DateTimeNowUtc().ToUnix()), "")
+                hint.SetLabel(i18n.Fill1(Tr("The current code is %s"), AccountGroupCode(code)))
+            }
+        })
+        const validate2 = validate.Clone()
+        discard issuer.OnChanged(fn() void capture($validate2) {
+            validate2.Call()
+        })
+        const validate3 = validate.Clone()
+        discard name.OnChanged(fn() void capture($validate3) {
+            validate3.Call()
+        })
+        const validate4 = validate.Clone()
+        discard secret.OnChanged(fn() void capture($validate4) {
+            validate4.Call()
+        })
+        const validate5 = validate.Clone()
+        discard kindRow.OnSelected(fn(item String) void capture(kindRow, $validate5) {
+            kindRow.SetCurrentValue(item)
+            validate5.Call()
+        })
+        const validate6 = validate.Clone()
+        discard algRow.OnSelected(fn(item String) void capture(algRow, $validate6) {
+            algRow.SetCurrentValue(item)
+            validate6.Call()
+        })
+        const validate7 = validate.Clone()
+        discard digitsRow.Spin.OnValueChanged(fn() void capture($validate7) {
+            validate7.Call()
+        })
+        const validate8 = validate.Clone()
+        discard periodRow.Spin.OnValueChanged(fn() void capture($validate8) {
+            validate8.Call()
+        })
+        const validate9 = validate.Clone()
+        discard counterRow.Spin.OnValueChanged(fn() void capture($validate9) {
+            validate9.Call()
+        })
+        const owner = self.Clone()
+        const kinds3 = kinds.Clone()
+        const algs3 = algs.Clone()
+        const validate10 = validate.Clone()
+        discard link.OnChanged(fn() void capture(link, dlg, $owner, issuer, name, secret, kindRow, $kinds3, algRow, $algs3, digitsRow, periodRow, counterRow, $validate10) {
+            const t = cells.Strip(link.Entry.GetText())
+            if t == "" {
+                link.Action().SetSubtitle(Tr("Paste an otpauth:// link to fill in everything"))
+                return
+            }
+            if IsMigration(t) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = MigrationParse(t) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const batch = got.Clone()
+                    dlg.CloseDialog()
+                    owner.ConfirmImport(batch.base, Tr("Google Authenticator"))
+                    break
+                }
+                match failure {
+                    Some(raised): {
+                        if raised.Matches("Singularity.Apps.Authenticator.AccountError") {
+                            const e = raised.Clone()
+                            link.Action().SetSubtitle(e.Message)
+                        } else {
+                        }
+                    }
+                    None: {}
+                }
+                return
+            }
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = AccountParseUri(t) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const parsed = got.Clone()
+                issuer.Entry.SetText(parsed.Issuer())
+                name.Entry.SetText(parsed.Name())
+                secret.Entry.SetText(parsed.Secret())
+                kindRow.SetCurrentValue(kinds3.At(parsed.Kind().Value()))
+                algRow.SetCurrentValue(algs3.At(parsed.Algorithm().Value()))
+                digitsRow.Spin.SetValue(6.0 if parsed.Kind() == Kind.Steam else f64.From(parsed.Digits()))
+                periodRow.Spin.SetValue(f64.From(parsed.Period()))
+                counterRow.Spin.SetValue(values.RealOfU64(parsed.Counter()))
+                link.Action().SetSubtitle(Tr("Link read"))
+                validate10.Call()
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Authenticator.AccountError") {
+                        const e = raised.Clone()
+                        link.Action().SetSubtitle(e.Message)
+                    } else {
+                    }
+                }
+                None: {}
+            }
+        })
+        validate.Call()
+        const validate11 = validate.Clone()
+        const a4 = a.Clone()
+        const owner3 = self.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($validate11, $a4, isNew, $owner3) {
+            if !r.Same(sinty.ConfirmResponse.Primary) return
+            validate11.Call()
+            if !a4.Validate().IsNone() return
+            if isNew {
+                const dup = owner3.Store().FindSame(a4)
+                if !dup.IsNull() {
+                    owner3.ShowToast(i18n.Fill1(Tr("%s is already in your accounts"), dup.Title()))
+                    return
+                }
+            }
+            const owner2 = owner3.Clone()
+            const a3 = a4.Clone()
+            fibers.Start(fn() void capture($owner2, $a3, isNew) {
+                const outcome = owner2.Store().Put(a3)
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = outcome else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    owner2.ShowToast(Tr("Account added") if isNew else Tr("Account saved"))
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        owner2.ShowMessage(Tr("Can't Save the Account"), e.Message)
+                    }
+                    None: {}
+                }
+            })
+        })
+        dlg.Present()
+        if isNew && prefill.IsNull() {
+            discard link.Row.GrabFocus()
+        } else {
+            discard issuer.Row.GrabFocus()
+        }
+    }
+
+    fn ShowMessage(self, title String, text String) void {
+        const dlg = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:984", "new Singularity.Widgets.ConfirmDialog (Singularity.Widgets.ConfirmDialog.message)")
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetModal(true)
+        dlg.Present()
+    }
+
+    fn ImportFile(self) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(Tr("Import Accounts"))
+        const filters = sinty.NewFileFilters()
+        const all = sit.NewFileFilter()
+        all.SetName(Tr("Backups and Link Lists"))
+        all.AddSuffix("json")
+        all.AddSuffix("txt")
+        all.AddMimeType("application/json")
+        all.AddMimeType("text/plain")
+        filters.Append(all)
+        dialog.SetFilters(filters)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture(dialog, $owner) {
+            const outcome = dialog.Open(.Some(owner.Clone()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const file = outcome
+                if file.IsNull() return
+                var data = values.NoOctets()
+                const got = file.LoadContents() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                data = got
+                if data.Size() > 8 * 1024 * 1024 {
+                    failure = .Some(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The file is too large.")))
+                    break
+                }
+                const text = data.Text()
+                if !values.IsUtf8(text) {
+                    failure = .Some(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The file is not a text file.")))
+                    break
+                }
+                const filename = cells.Or(file.GetBasename(), "")
+                var result = NoImportResult()
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const got2 = TransferParse(text) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    result = got2.Clone()
+                    break
+                }
+                match failure2 {
+                    Some(raised): {
+                        if raised.Matches("Singularity.Apps.Authenticator.AccountError.ENCRYPTED") {
+                            const e = raised.Clone()
+                            owner.AskBackupPassword(text, filename, .None)
+                            return
+                        } else {
+                            failure = .Some(raised.Clone())
+                            break
+                        }
+                    }
+                    None: {}
+                }
+                owner.ConfirmImport(result, filename)
+                break
+            }
+            match failure {
+                Some(e): {
+                    if e.Matches("GLib.IOError.CANCELLED") || e.Matches("Sit.DialogError.DISMISSED") || e.Matches("Sit.DialogError.CANCELLED") return
+                    owner.ShowMessage(Tr("Could Not Import"), e.Message)
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn ImportQr(self) void {
+        if !Available() return
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(Tr("Scan a QR Code"))
+        const filters = sinty.NewFileFilters()
+        const images = sit.NewFileFilter()
+        images.SetName(Tr("Images"))
+        images.AddImageFormats()
+        filters.Append(images)
+        dialog.SetFilters(filters)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture(dialog, $owner) {
+            const outcome = dialog.Open(.Some(owner.Clone()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const file = outcome
+                if file.IsNull() || file.GetPath().IsNone() return
+                const got = DecodeFile(cells.OrEmpty(file.GetPath())) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const codes = got.Clone()
+                if codes.Size() == 0 {
+                    owner.ShowMessage(Tr("No QR Code Found"), Tr("Use a sharp picture where the whole QR code is visible."))
+                    return
+                }
+                const result = NewImportResult()
+                result.SetFormat("QR")
+                var lastError Option<String> = .None
+                var migration = false
+                for c in codes.Items() {
+                    var failure2 Option<values.Fault> = .None
+                    while true {
+                        if IsMigration(c) {
+                            const got2 = MigrationParse(c) else fault {
+                                failure2 = .Some(fault)
+                                break
+                            }
+                            const batch = got2.Clone()
+                            migration = true
+                            result.Accounts().AddAll(batch.base.Accounts())
+                            result.SetSkipped(result.Skipped() + batch.base.Skipped())
+                            if batch.BatchSize() > 1 {
+                                result.SetNote(i18n.Fill2(Tr("This is code %d of %d from Google Authenticator. Scan the other codes too to add every account."), format.I32(batch.BatchIndex() + 1), format.I32(batch.BatchSize())))
+                            }
+                        } else {
+                            const got2 = AccountParseUri(c) else fault {
+                                failure2 = .Some(fault)
+                                break
+                            }
+                            result.Accounts().Add(got2.Clone())
+                        }
+                        break
+                    }
+                    match failure2 {
+                        Some(raised): {
+                            if raised.Matches("Singularity.Apps.Authenticator.AccountError") {
+                                const e = raised.Clone()
+                                result.SetSkipped(result.Skipped() + 1)
+                                lastError = .Some(strings.Copy(e.Message))
+                            } else {
+                                failure = .Some(raised.Clone())
+                                break
+                            }
+                        }
+                        None: {}
+                    }
+                }
+                if !failure.IsNone() break
+                if result.Accounts().Size() == 0 {
+                    owner.ShowMessage(Tr("Not a Setup Code"), cells.Or(lastError, Tr("The QR code does not contain an otpauth:// link.")))
+                    return
+                }
+                if result.Accounts().Size() == 1 && result.Skipped() == 0 && !migration {
+                    owner.EditAccount(NoAccount(), result.Accounts().At(0))
+                    return
+                }
+                owner.ConfirmImport(result, cells.Or(file.GetBasename(), ""))
+                break
+            }
+            match failure {
+                Some(e): {
+                    if e.Matches("GLib.IOError.CANCELLED") || e.Matches("Sit.DialogError.DISMISSED") || e.Matches("Sit.DialogError.CANCELLED") return
+                    owner.ShowMessage(Tr("Can't Read the Image"), e.Message)
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn ConfirmImport(self, result ImportResult, filename String) void {
+        const fresh = cells.Handles<Account>()
+        var duplicates = 0
+        for a in result.Accounts().Items() {
+            var dup = !self.Store().FindSame(a).IsNull()
+            for f in fresh.Items() {
+                if f.SameAs(a) {
+                    dup = true
+                }
+            }
+            if dup {
+                duplicates += 1
+            } else {
+                fresh.Add(a.Clone())
+            }
+        }
+        if fresh.Size() == 0 {
+            self.ShowMessage(Tr("Nothing to Import"), i18n.Fill1(Tr("All the accounts in %s are already here."), filename) if duplicates > 0 else i18n.Fill1(Tr("%s has no accounts that can be used."), filename))
+            return
+        }
+        const sb = cells.NewWriter()
+        sb.Append(i18n.Fill2(TrN("%d account from %s will be added.", "Adds %d accounts from %s.", fresh.Size()), format.I32(fresh.Size()), filename))
+        if duplicates > 0 {
+            sb.Append(" " + i18n.Fill1(TrN("%d is already here and is skipped.", "%d are already here and are skipped.", duplicates), format.I32(duplicates)))
+        }
+        if result.Skipped() > 0 {
+            sb.Append(" " + i18n.Fill1(TrN("%d entry could not be read.", "%d entries could not be read.", result.Skipped()), format.I32(result.Skipped())))
+        }
+        const batch = result.AsMigrationResult()
+        if result.Note() == "" && !batch.IsNull() && batch.BatchSize() > 1 {
+            result.SetNote(i18n.Fill2(Tr("This is code %d of %d from Google Authenticator. Scan the other codes too to add every account."), format.I32(batch.BatchIndex() + 1), format.I32(batch.BatchSize())))
+        }
+        if result.Note() != "" {
+            sb.Append("\n\n" + result.Note())
+        }
+        const dlg = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), i18n.Fill1(TrN("Import %d Account?", "Import %d Accounts?", fresh.Size()), format.I32(fresh.Size())), "dev.sinty.authenticator", sb.Text(), Tr("Import"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetModal(true)
+        const fresh3 = fresh.Clone()
+        const owner2 = self.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($fresh3, $owner2) {
+            if !r.Same(sinty.ConfirmResponse.Primary) return
+            const owner = owner2.Clone()
+            const fresh2 = fresh3.Clone()
+            fibers.Start(fn() void capture($owner, $fresh2) {
+                owner.ImportAll(fresh2)
+            })
+        })
+        dlg.Present()
+    }
+
+    fn ImportAll(self, accounts cells.List<Account>) void {
+        var done = 0
+        var failure Option<String> = .None
+        for a in accounts.Items() {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const done2 = self.Store().Put(a) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done2
+                done += 1
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    failure = .Some(strings.Copy(e.Message))
+                    break
+                }
+                None: {}
+            }
+        }
+        if !failure.IsNone() {
+            self.ShowMessage(Tr("Import Stopped"), i18n.Fill2(Tr("%d accounts were added before an error: %s"), format.I32(done), cells.OrEmpty(failure)))
+        } else {
+            self.ShowToast(i18n.Fill1(TrN("%d account imported", "%d accounts imported", done), format.I32(done)))
+        }
+    }
+
+    fn ExportAccounts(self) void {
+        if self.Store().Items().Size() == 0 {
+            self.ShowToast(Tr("There are no accounts to export"))
+            return
+        }
+        const dlg = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), Tr("Export Accounts"), "dialog-warning", "", Tr("Export…"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetModal(true)
+        const formatValue = sinty.NewSegmentedControl()
+        formatValue.AddOption("encrypted", Tr("Encrypted Backup"))
+        formatValue.AddOption("aegis", Tr("Aegis Backup"))
+        formatValue.AddOption("uri", Tr("List of Links"))
+        formatValue.Root.SetHalign(sit.Align.Center)
+        const about = sit.NewLabel("")
+        about.SetWrap(true)
+        about.SetMaxWidthChars(42)
+        about.SetJustify(sit.Justification.Center)
+        dlg.CustomArea().Append(about)
+        dlg.CustomArea().Append(formatValue.Root)
+        discard formatValue.OnSelected(fn(kind String) void capture(about) {
+            about.SetLabel(Tr("All your accounts in one file locked with a password you choose. Authenticator and Aegis can restore it.") if kind == "encrypted" else Tr("The file stores every secret key unencrypted. Anyone who reads it can generate your codes."))
+        })
+        formatValue.SetActive("encrypted")
+        about.SetLabel(Tr("All your accounts in one file locked with a password you choose. Authenticator and Aegis can restore it."))
+        const formatValue2 = formatValue.Clone()
+        const owner = self.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($formatValue2, $owner) {
+            if !r.Same(sinty.ConfirmResponse.Primary) return
+            const kind = cells.Or(unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:1158", "member Singularity.Widgets.BubbleSwitcher.active_option of Singularity.Widgets.BubbleSwitcher"), "encrypted")
+            if kind == "encrypted" {
+                owner.StartBackup()
+            } else {
+                owner.SaveExport(kind)
+            }
+        })
+        dlg.Present()
+    }
+
+    fn StartBackup(self) void {
+        if self.Store().Items().Size() == 0 {
+            self.ShowToast(Tr("There are no accounts to back up"))
+            return
+        }
+        const dlg = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), Tr("Back Up with a Password"), "dialog-password", Tr("Required to restore the backup. It cannot be recovered."), Tr("Save Backup…"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetModal(true)
+        const group = sinty.NewPreferencesGroup("")
+        const first = sinty.NewPasswordRow(Tr("Backup Password"), "")
+        const second = sinty.NewPasswordRow(Tr("Confirm Password"), "")
+        group.AddRow(first.AsWidget())
+        group.AddRow(second.AsWidget())
+        dlg.CustomArea().Append(group.AsWidget())
+        const hint = sit.NewLabel(Tr("Use at least 8 characters"))
+        hint.AddCssClass("dim-label")
+        hint.AddCssClass("caption")
+        dlg.CustomArea().Append(hint)
+        dlg.SetPrimarySensitive(false)
+        const check = NewValidator(fn() void capture(first, second, dlg, hint) {
+            const longEnough = cells.CharCount(first.Entry.GetText()) >= 8
+            const same = strings.Equal(first.Entry.GetText(), second.Entry.GetText())
+            dlg.SetPrimarySensitive(longEnough && same)
+            hint.SetLabel(Tr("Use at least 8 characters") if !longEnough else (Tr("The passwords do not match") if !same else Tr("Ready")))
+        })
+        const check2 = check.Clone()
+        discard first.OnChanged(fn() void capture($check2) {
+            check2.Call()
+        })
+        const check3 = check.Clone()
+        discard second.OnChanged(fn() void capture($check3) {
+            check3.Call()
+        })
+        const owner = self.Clone()
+        discard second.Entry.OnActivate(fn() void capture(dlg, first, $owner) {
+            if !dlg.PrimarySensitive() return
+            const pw = first.Entry.GetText()
+            dlg.CloseDialog()
+            owner.SaveBackup(pw)
+        })
+        const owner2 = self.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner2, first) {
+            if r.Same(sinty.ConfirmResponse.Primary) {
+                owner2.SaveBackup(first.Entry.GetText())
+            }
+        })
+        dlg.Present()
+        discard first.Row.GrabFocus()
+    }
+
+    fn SaveBackup(self, password String) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(Tr("Save Encrypted Backup"))
+        dialog.SetInitialName("authenticator-backup-" + platform.DateTimeNowLocal().Format("%Y-%m-%d") + ".json")
+        const accounts = self.Store().Sorted()
+        const owner2 = self.Clone()
+        const accounts3 = accounts.Clone()
+        const password3 = strings.Copy(password)
+        fibers.Start(fn() void capture(dialog, $owner2, $accounts3, $password3) {
+            const outcome = dialog.Save(.Some(owner2.Clone()), .None)
+            const file = values.NewVar<platform.File>(platform.NoFile(), fn(value platform.File) platform.File { value.Clone() })
+            var failure Option<values.Fault> = .None
+            while true {
+                file.Set(outcome)
+                break
+            }
+            match failure {
+                Some(e): {
+                    return
+                }
+                None: {}
+            }
+            if file.Get().IsNull() return
+            owner2.ShowToast(Tr("Encrypting the backup…"))
+            const owner = owner2.Clone()
+            const accounts2 = accounts3.Clone()
+            const password2 = strings.Copy(password3)
+            const file2 = file.Clone()
+            fibers.Start(fn() void capture($owner, $accounts2, $password2, $file2) {
+                const outcome2 = owner.SealAsync(accounts2, password2)
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const got = outcome2 else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const text = strings.Copy(got)
+                    const got2 = streams.ReplaceFile(cells.OrEmpty(file2.Get().GetPath())) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const stream = got2.Clone()
+                    var count i64 = 0
+                    const got3 = stream.WriteAll(values.OctetsOfText(text), &count, streams.NoCancellable()) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const got4 = stream.Close(streams.NoCancellable()) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    owner.ShowToast(i18n.Fill1(TrN("%d account backed up", "%d accounts backed up", accounts2.Size()), format.I32(accounts2.Size())))
+                    break
+                }
+                match failure2 {
+                    Some(e): {
+                        owner.ShowMessage(Tr("Can't Save the Backup"), e.Message)
+                    }
+                    None: {}
+                }
+            })
+        })
+    }
+
+    fn SealAsync(self, accounts cells.List<Account>, password String) Result<String, values.Fault> {
+        const result = values.NewTextVar("")
+        const failure = values.NewVar<values.Fault>(values.NoFault(), fn(value values.Fault) values.Fault { value.Clone() })
+        var failure2 Option<values.Fault> = .None
+        while true {
+            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:1239", "function Singularity.Async.run")
+            break
+        }
+        match failure2 {
+            Some(e): {
+                values.Warn(e.Message)
+            }
+            None: {}
+        }
+        if !failure.Get().IsNull() {
+            return .Err(failure.Get())
+        }
+        return .Ok(result.Get())
+    }
+
+    fn OpenAsync(self, text String, password String) Result<ImportResult, values.Fault> {
+        const result = values.NewVar<ImportResult>(NoImportResult(), fn(value ImportResult) ImportResult { value.Clone() })
+        const failure = values.NewVar<values.Fault>(values.NoFault(), fn(value values.Fault) values.Fault { value.Clone() })
+        var failure2 Option<values.Fault> = .None
+        while true {
+            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:1258", "function Singularity.Async.run")
+            break
+        }
+        match failure2 {
+            Some(e): {
+                values.Warn(e.Message)
+            }
+            None: {}
+        }
+        if !failure.Get().IsNull() {
+            return .Err(failure.Get())
+        }
+        return .Ok(result.Get())
+    }
+
+    fn AskBackupPassword(self, text String, filename String, problem Option<String>) void {
+        const dlg = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), Tr("Encrypted Backup"), "dialog-password", i18n.Fill1(Tr("Enter the password of %s."), filename), Tr("Open"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetModal(true)
+        const group = sinty.NewPreferencesGroup("")
+        const entry = sinty.NewPasswordRow(Tr("Backup Password"), "")
+        group.AddRow(entry.AsWidget())
+        dlg.CustomArea().Append(group.AsWidget())
+        const errorLabel = sit.NewLabel(cells.Or(problem, ""))
+        errorLabel.AddCssClass("error")
+        errorLabel.SetWrap(true)
+        errorLabel.SetJustify(sit.Justification.Center)
+        errorLabel.SetVisible(!problem.IsNone())
+        dlg.CustomArea().Append(errorLabel)
+        dlg.SetPrimarySensitive(false)
+        discard entry.OnChanged(fn() void capture(dlg, entry, errorLabel) {
+            dlg.SetPrimarySensitive(entry.Entry.GetText() != "")
+            errorLabel.SetVisible(false)
+        })
+        const owner = self.Clone()
+        const text2 = strings.Copy(text)
+        const filename2 = strings.Copy(filename)
+        discard entry.Entry.OnActivate(fn() void capture(entry, dlg, $owner, $text2, $filename2) {
+            if entry.Entry.GetText() == "" return
+            const pw = entry.Entry.GetText()
+            dlg.CloseDialog()
+            owner.UnlockBackup(text2, filename2, pw)
+        })
+        const owner2 = self.Clone()
+        const text3 = strings.Copy(text)
+        const filename3 = strings.Copy(filename)
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner2, $text3, $filename3, entry) {
+            if r.Same(sinty.ConfirmResponse.Primary) {
+                owner2.UnlockBackup(text3, filename3, entry.Entry.GetText())
+            }
+        })
+        dlg.Present()
+        discard entry.Row.GrabFocus()
+    }
+
+    fn UnlockBackup(self, text String, filename String, password String) void {
+        self.ShowToast(Tr("Opening the backup…"))
+        const owner = self.Clone()
+        const text2 = strings.Copy(text)
+        const password2 = strings.Copy(password)
+        const filename2 = strings.Copy(filename)
+        fibers.Start(fn() void capture($owner, $text2, $password2, $filename2) {
+            const outcome = owner.OpenAsync(text2, password2)
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const result = got.Clone()
+                owner.ConfirmImport(result, filename2)
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Authenticator.VaultError.WRONG_PASSWORD") {
+                        const e = raised.Clone()
+                        owner.AskBackupPassword(text2, filename2, .Some(strings.Copy(e.Message)))
+                    } else {
+                        const e = raised.Clone()
+                        owner.ShowMessage(Tr("Can't Open the Backup"), e.Message)
+                    }
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn ShowQr(self, a Account) void {
+        var qr = NoQrCode()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = QrCodeEncodeText(a.ToUri(), EcLevel.Medium, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            qr = got.Clone()
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Authenticator.EncodeError") {
+                    const e = raised.Clone()
+                    self.ShowMessage(Tr("Can't Make the QR Code"), Tr("The account details are too long for a QR code."))
+                    return
+                } else {
+                }
+            }
+            None: {}
+        }
+        const dlg = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+        dlg.Window.SetTitle(Tr("Scan with Your Phone"))
+        dlg.Window.SetTransientFor(self.Clone())
+        dlg.Window.SetDefaultSize(420, 0)
+        const box = sit.NewBox(sit.Orientation.Vertical, 14)
+        box.SetMarginTop(20)
+        box.SetMarginBottom(24)
+        box.SetMarginStart(28)
+        box.SetMarginEnd(28)
+        const warn = sit.NewBox(sit.Orientation.Horizontal, 10)
+        warn.SetHalign(sit.Align.Center)
+        const warnIcon = sit.NewImageFromIconName("dialog-warning")
+        warnIcon.SetPixelSize(32)
+        warnIcon.SetValign(sit.Align.Center)
+        warn.Append(warnIcon)
+        const warnLabel = sit.NewLabel(Tr("Anyone who sees this code can copy the account and generate its codes."))
+        warnLabel.SetWrap(true)
+        warnLabel.SetMaxWidthChars(38)
+        warnLabel.SetXalign(0)
+        warn.Append(warnLabel)
+        box.Append(warn)
+        const moduleValue = ModuleForSize(qr, 288)
+        const surface = Surface(qr, moduleValue)
+        const picture = sit.NewPictureForPaintable(AuthenticatorWindowTextureFromSurface(surface))
+        picture.SetCanShrink(false)
+        picture.SetHalign(sit.Align.Center)
+        picture.SetOverflow(sit.Overflow.Hidden)
+        picture.AddCssClass("card")
+        picture.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.Fill1(Tr("QR code for %s"), a.Title())))
+        box.Append(picture)
+        const title = sit.NewLabel(a.Title())
+        title.AddCssClass("title-3")
+        title.SetEllipsize(sit.EllipsizeMode.End)
+        box.Append(title)
+        if a.Subtitle() != "" {
+            const sub = sit.NewLabel(a.Subtitle())
+            sub.AddCssClass("dim-label")
+            sub.SetEllipsize(sit.EllipsizeMode.End)
+            box.Append(sub)
+        }
+        const done = sit.NewButtonWithLabel(Tr("Done"))
+        done.AddCssClass("pill")
+        done.AddCssClass("suggested-action")
+        done.SetHalign(sit.Align.Center)
+        done.SetSizeRequest(140, done.GetSizeRequest()[1])
+        done.SetMarginTop(6)
+        discard done.OnClicked(fn() void capture(dlg) {
+            dlg.CloseDialog()
+        })
+        dlg.SetCancelButton(done)
+        box.Append(done)
+        dlg.Content.Append(box)
+        self.SecretWindows().Add(dlg)
+        const owner = self.Clone()
+        discard dlg.Window.OnCloseRequest(fn() bool capture($owner, dlg) {
+            discard owner.SecretWindows().Remove(dlg)
+            return false
+        })
+        dlg.OpenDialog()
+        discard done.GrabFocus()
+    }
+
+    fn SaveExport(self, kind String) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(Tr("Export Accounts"))
+        const date = platform.DateTimeNowLocal().Format("%Y-%m-%d")
+        dialog.SetInitialName("authenticator-" + date + ".json" if kind == "aegis" else "authenticator-" + date + ".txt")
+        const owner = self.Clone()
+        const kind2 = strings.Copy(kind)
+        fibers.Start(fn() void capture(dialog, $owner, $kind2) {
+            const outcome = dialog.Save(.Some(owner.Clone()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const file = outcome
+                if file.IsNull() return
+                const text = ExportAegis(owner.Store().Sorted()) if kind2 == "aegis" else ExportUriList(owner.Store().Sorted())
+                const got = streams.ReplaceFile(cells.OrEmpty(file.GetPath())) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const stream = got.Clone()
+                var count i64 = 0
+                const got2 = stream.WriteAll(values.OctetsOfText(text), &count, streams.NoCancellable()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const got3 = stream.Close(streams.NoCancellable()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                owner.ShowToast(Tr("Accounts exported"))
+                break
+            }
+            match failure {
+                Some(e): {
+                    if e.Matches("GLib.IOError.CANCELLED") || e.Matches("Sit.DialogError.DISMISSED") || e.Matches("Sit.DialogError.CANCELLED") return
+                    owner.ShowMessage(Tr("Could Not Export"), e.Message)
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn EnterLocked(self) void {
+        self.SetLocked(true)
+        for w in self.SecretWindows().Copy().Items() {
+            w.Close()
+        }
+        self.SecretWindows().Clear()
+        self.Store().ForgetSecrets()
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.List().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.List().Remove(values.Must(child))
+        }
+        self.Rows().Clear()
+        const pw = self.AppliedMode() == LockMode.Password
+        self.UnlockPasswordBox().SetVisible(pw)
+        self.UnlockEntry().Entry.SetText("")
+        self.UnlockError().SetVisible(false)
+        self.UnlockButton().SetSensitive(true)
+        self.UnlockButton().SetLabel(Tr("Unlock") if pw else Tr("Unlock with the Keyring"))
+        self.ShowPage("locked")
+        if pw {
+            discard self.UnlockEntry().Row.GrabFocus()
+        } else {
+            discard self.UnlockButton().GrabFocus()
+        }
+    }
+
+    fn LockNow(self) void {
+        if self.AppliedMode() == LockMode.None || self.Locked() || !self.Loaded() return
+        if self.AppliedMode() == LockMode.Keyring {
+            fibers.Start(fn() void {
+                const outcome = LockDefault()
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = outcome else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        values.Warn("authenticator: " + e.Message)
+                    }
+                    None: {}
+                }
+            })
+        }
+        self.EnterLocked()
+    }
+
+    fn TryUnlock(self) void {
+        if !self.Locked() return
+        self.UnlockButton().SetSensitive(false)
+        if self.AppliedMode() == LockMode.Keyring {
+            const owner2 = self.Clone()
+            fibers.Start(fn() void capture($owner2) {
+                const outcome = UnlockDefault()
+                var ok = false
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = outcome else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    ok = got
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        owner2.UnlockError().SetLabel(e.Message)
+                        owner2.UnlockError().SetVisible(true)
+                    }
+                    None: {}
+                }
+                owner2.UnlockButton().SetSensitive(true)
+                if ok {
+                    const owner = owner2.Clone()
+                    fibers.Start(fn() void capture($owner) {
+                        owner.LoadSecrets()
+                    })
+                }
+            })
+            return
+        }
+        const attempt = self.UnlockEntry().Entry.GetText()
+        const owner3 = self.Clone()
+        const attempt3 = strings.Copy(attempt)
+        fibers.Start(fn() void capture($owner3, $attempt3) {
+            const outcome = LookupLock()
+            const stored = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                stored.Set(cells.CopyOption(got))
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner3.UnlockButton().SetSensitive(true)
+                    owner3.UnlockError().SetLabel(e.Message)
+                    owner3.UnlockError().SetVisible(true)
+                    return
+                }
+                None: {}
+            }
+            if stored.Get().IsNone() {
+                owner3.SetAppliedMode(LockMode.None)
+                owner3.Config().SetLockMode(LockMode.None)
+                const owner = owner3.Clone()
+                fibers.Start(fn() void capture($owner) {
+                    owner.LoadSecrets()
+                })
+                return
+            }
+            const owner2 = owner3.Clone()
+            const attempt2 = strings.Copy(attempt3)
+            const stored2 = stored.Clone()
+            fibers.Start(fn() void capture($owner2, $attempt2, $stored2) {
+                const outcome2 = owner2.VerifyAsync(attempt2, cells.OrEmpty(stored2.Get()))
+                const ok = outcome2
+                owner2.UnlockButton().SetSensitive(true)
+                if ok {
+                    owner2.UnlockEntry().Entry.SetText("")
+                    const owner = owner2.Clone()
+                    fibers.Start(fn() void capture($owner) {
+                        owner.LoadSecrets()
+                    })
+                } else {
+                    owner2.UnlockError().SetLabel(Tr("Wrong password"))
+                    owner2.UnlockError().SetVisible(true)
+                    discard owner2.UnlockEntry().Row.GrabFocus()
+                }
+            })
+        })
+    }
+
+    fn VerifyAsync(self, attempt String, stored String) bool {
+        const ok = values.NewFlagVar(false)
+        var failure Option<values.Fault> = .None
+        while true {
+            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:1501", "function Singularity.Async.run")
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn(e.Message)
+            }
+            None: {}
+        }
+        return ok.Get()
+    }
+
+    fn HashAsync(self, password String) String {
+        const result = values.NewTextVar("")
+        var failure Option<values.Fault> = .None
+        while true {
+            unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:1514", "function Singularity.Async.run")
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn(e.Message)
+            }
+            None: {}
+        }
+        return result.Get()
+    }
+
+    fn ScheduleIdleLock(self) void {
+        if self.IdleLockId() != 0 {
+            discard sit.RemoveSource(self.IdleLockId())
+        }
+        self.SetIdleLockId(0)
+        if self.base().Window.IsActive() || self.AppliedMode() == LockMode.None || self.Locked() return
+        const owner = self.Clone()
+        self.SetIdleLockId(sit.AddTimeoutSeconds(0, values.UintOfI32(self.Config().LockMinutes() * 60), fn() bool capture($owner) {
+            owner.SetIdleLockId(0)
+            if !owner.base().Window.IsActive() {
+                owner.LockNow()
+            }
+            return false
+        }))
+    }
+
+    fn AskNewPassword(self, parent sit.Window, done Validator, cancelled Validator) void {
+        const dlg = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), Tr("Set a Password"), "dialog-password", Tr("Required at every start of Authenticator. It cannot be recovered; accounts stay in the keyring."), Tr("Set Password"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(parent)
+        dlg.Dialog.Window.SetModal(true)
+        const group = sinty.NewPreferencesGroup("")
+        const first = sinty.NewPasswordRow(Tr("New Password"), "")
+        const second = sinty.NewPasswordRow(Tr("Confirm Password"), "")
+        group.AddRow(first.AsWidget())
+        group.AddRow(second.AsWidget())
+        dlg.CustomArea().Append(group.AsWidget())
+        const hint = sit.NewLabel(Tr("Use at least 6 characters"))
+        hint.AddCssClass("dim-label")
+        hint.AddCssClass("caption")
+        dlg.CustomArea().Append(hint)
+        dlg.SetPrimarySensitive(false)
+        const check = NewValidator(fn() void capture(first, second, dlg, hint) {
+            const longEnough = cells.CharCount(first.Entry.GetText()) >= 6
+            const same = strings.Equal(first.Entry.GetText(), second.Entry.GetText())
+            dlg.SetPrimarySensitive(longEnough && same)
+            hint.SetLabel(Tr("Use at least 6 characters") if !longEnough else (Tr("The passwords do not match") if !same else Tr("Ready")))
+        })
+        const check2 = check.Clone()
+        discard first.OnChanged(fn() void capture($check2) {
+            check2.Call()
+        })
+        const check3 = check.Clone()
+        discard second.OnChanged(fn() void capture($check3) {
+            check3.Call()
+        })
+        const answered = values.NewFlagVar(false)
+        const answered2 = answered.Clone()
+        const cancelled2 = cancelled.Clone()
+        discard dlg.Dialog.Window.OnCloseRequest(fn() bool capture($answered2, $cancelled2) {
+            if !answered2.Get() {
+                answered2.Set(true)
+                cancelled2.Call()
+            }
+            return false
+        })
+        const answered3 = answered.Clone()
+        const cancelled5 = cancelled.Clone()
+        const done5 = done.Clone()
+        const owner3 = self.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($answered3, $cancelled5, first, $done5, $owner3) {
+            answered3.Set(true)
+            if !r.Same(sinty.ConfirmResponse.Primary) {
+                cancelled5.Call()
+                return
+            }
+            const pw = first.Entry.GetText()
+            const owner2 = owner3.Clone()
+            const pw2 = strings.Copy(pw)
+            const done4 = done5.Clone()
+            const cancelled4 = cancelled5.Clone()
+            fibers.Start(fn() void capture($owner2, $pw2, $done4, $cancelled4) {
+                const outcome = owner2.HashAsync(pw2)
+                const hash = strings.Copy(outcome)
+                const hash2 = strings.Copy(hash)
+                const done3 = done4.Clone()
+                const owner = owner2.Clone()
+                const cancelled3 = cancelled4.Clone()
+                fibers.Start(fn() void capture($hash2, $done3, $owner, $cancelled3) {
+                    const outcome2 = StoreLock(.Some(strings.Copy(hash2)))
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const done2 = outcome2 else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        discard done2
+                        done3.Call()
+                        break
+                    }
+                    match failure {
+                        Some(e): {
+                            owner.ShowMessage(Tr("Can't Set the Password"), e.Message)
+                            cancelled3.Call()
+                        }
+                        None: {}
+                    }
+                })
+            })
+        })
+        dlg.Present()
+        discard first.Row.GrabFocus()
+    }
+
+    fn ShowToast(self, text String) void {
+        if !self.LastToast().IsNull() {
+            self.LastToast().Dismiss()
+        }
+        self.SetLastToast(sinty.NewLiveToast(text))
+        self.LastToast().SetTimeout(3)
+        self.base().AddLiveToast(self.LastToast())
+    }
+}
+
+fn NoAuthenticatorWindow() AuthenticatorWindow { AuthenticatorWindow { native = .None cell = cells.NullCell<authenticatorWindowData>() } }
+
+fn authenticatorWindowFields() authenticatorWindowData {
+
+    authenticatorWindowData {
+        app = NoAuthenticatorApp()
+        store = NoAccountStore()
+        config = NoConfig()
+        icons = NoIconCache()
+        stack = .None
+        list = .None
+        errorPage = .None
+        noResults = .None
+        listStack = .None
+        addBubble = .None
+        lockBubble = .None
+        searchBubble = .None
+        unlockEntry = .None
+        unlockPasswordBox = .None
+        unlockButton = .None
+        unlockError = .None
+        unlockTitle = .None
+        overlayRoot = .None
+        lastToast = sinty.NoLiveToast()
+        tickId = 0
+        idleLockId = 0
+        filter = ""
+        tagFilter = .None
+        tagBar = .None
+        shownTags = cells.Texts()
+        secretWindows = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { false })
+        locked = false
+        loaded = false
+        appliedMode = LockMode.None
+        passwordPending = false
+        prompting = false
+        settingsHandler = 0
+        rows = cells.Handles<AccountRow>()
+        pendingAccount = .None
+        pendingAdd = false
+        pendingPrefill = NoAccount()
+    }
+}
+
+fn freshAuthenticatorWindow() AuthenticatorWindow {
+    const base = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_src_window.vala", "base widget Singularity.Widgets.Window")
+    AuthenticatorWindow { native = .Some(base) cell = cells.NewCell(authenticatorWindowFields()) }
+}
+
+fn NewAuthenticatorWindow(app AuthenticatorApp) AuthenticatorWindow {
+    const made = freshAuthenticatorWindow()
+    made.base().Window.SetApplication(app.Clone())
+    made.SetApp(app.Clone())
+    made.SetStore(app.Store())
+    made.SetConfig(app.Config())
+    made.SetIcons(app.Icons())
+    made.base().SetTitle(Tr("Authenticator"))
+    made.base().Window.SetDefaultSize(560, 720)
+    made.base().Window.SetSizeRequest(360, 420)
+    made.SetStack(sit.NewStack())
+    made.Stack().SetTransitionType(sit.StackTransitionType.Crossfade)
+    discard made.Stack().AddNamed(made.BuildLoading(), "loading")
+    discard made.Stack().AddNamed(made.BuildWelcome(), "welcome")
+    discard made.Stack().AddNamed(made.BuildList(), "list")
+    discard made.Stack().AddNamed(made.BuildLocked(), "locked")
+    discard made.Stack().AddNamed(made.BuildError(), "error")
+    made.SetOverlayRoot(sit.NewOverlay())
+    made.OverlayRoot().SetChild(made.Stack())
+    made.base().SetContent(made.OverlayRoot())
+    const owner = made.Clone()
+    made.SetAddBubble(made.base().AddBubbleIcon("list-add-symbolic", Tr("Add Account"), fn() void capture($owner) {
+        owner.EditAccount(NoAccount(), NoAccount())
+    }))
+    const owner2 = made.Clone()
+    made.SetSearchBubble(made.base().AddBubbleSearch(Tr("Search Accounts"), fn(t String) void capture($owner2) {
+        owner2.SetFilter(values.Down(cells.Strip(t)))
+        owner2.List().InvalidateFilter()
+        owner2.SyncEmptySearch()
+    }))
+    const owner3 = made.Clone()
+    made.SetLockBubble(made.base().AddBubbleIcon("changes-prevent-symbolic", Tr("Lock"), fn() void capture($owner3) {
+        owner3.LockNow()
+    }))
+    made.InstallActions()
+    const owner4 = made.Clone()
+    discard made.Store().OnChanged(fn() void capture($owner4) {
+        if !owner4.Locked() {
+            owner4.Rebuild()
+        }
+    })
+    const owner5 = made.Clone()
+    discard made.Icons().OnUpdated(fn(domain String) void capture($owner5) {
+        for r in owner5.Rows().Items() {
+            if cells.IsText(DomainFor(r.Account().Issuer()), domain) {
+                r.SetIcon(owner5.Icons().GetIcon(domain, false))
+            }
+        }
+    })
+    made.SetAppliedMode(made.Config().LockMode())
+    const owner6 = made.Clone()
+    made.SetSettingsHandler(made.Config().Settings().OnChanged("", fn(value1 String) void capture($owner6) { discard owner6.OnSettingChanged(value1) }))
+    const owner8 = made.Clone()
+    discard made.base().Window.OnNotify("is-active", fn() void capture($owner8) {
+        if owner8.base().Window.IsActive() && owner8.PasswordPending() {
+            owner8.SetPasswordPending(false)
+            owner8.ApplyLockMode()
+        }
+        owner8.ScheduleIdleLock()
+        if owner8.base().Window.IsActive() && !owner8.PendingAccount().IsNone() {
+            const owner7 = owner8.Clone()
+            discard sit.AddTimeout(0, 250, fn() bool capture($owner7) {
+                owner7.RevealPending()
+                return false
+            })
+        }
+    })
+    const owner9 = made.Clone()
+    discard made.base().Window.OnCloseRequest(fn() bool capture($owner9) {
+        if owner9.SettingsHandler() != 0 {
+            owner9.Config().Settings().Disconnect(owner9.SettingsHandler())
+        }
+        owner9.SetSettingsHandler(0)
+        if owner9.TickId() != 0 {
+            discard sit.RemoveSource(owner9.TickId())
+        }
+        if owner9.IdleLockId() != 0 {
+            discard sit.RemoveSource(owner9.IdleLockId())
+        }
+        owner9.SetIdleLockId(0)
+        owner9.SetTickId(owner9.IdleLockId())
+        return false
+    })
+    const owner10 = made.Clone()
+    made.SetTickId(sit.AddTimeout(0, 500, fn() bool capture($owner10) {
+        owner10.Tick()
+        return true
+    }))
+    made.ShowPage("loading")
+    const owner11 = made.Clone()
+    fibers.Start(fn() void capture($owner11) {
+        owner11.Start()
+    })
+    made
+}
+
+fn AuthenticatorWindowSetSecret(clipboard sit.Clipboard, text String) void {
+    const items = cells.NewList<sit.ContentProvider>(fn(value sit.ContentProvider) sit.ContentProvider { value }, fn(left sit.ContentProvider, right sit.ContentProvider) bool { false })
+    items.Add(sit.NewContentProviderForValue(strings.Copy(text)))
+    items.Add(sit.NewContentProviderForBytes("x-kde-passwordManagerHint", values.OctetsOfText("secret")))
+    discard clipboard.SetContent(sit.NewContentProviderUnion(items.Clone()))
+}
+
+fn AuthenticatorWindowTextureFromSurface(surface drawing.Picture) sit.Texture {
+    const w = surface.Width()
+    const h = surface.Height()
+    const stride = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:1388", "call Cairo.ImageSurface.get_stride on Cairo.ImageSurface")
+    const data = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_window:1389", "call Cairo.ImageSurface.get_data on Cairo.ImageSurface")
+    data.Resize(stride * h)
+    const bytes = data.Copy()
+    return sit.NewMemoryTexture(w, h, sit.MemoryFormat.B8G8R8X8, bytes.ToBytes(), values.UlongOfI32(stride))
+}

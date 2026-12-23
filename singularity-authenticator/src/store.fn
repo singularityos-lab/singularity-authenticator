@@ -1,0 +1,410 @@
+package main
+
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit.gio
+import std.text as strings
+
+enum LockMode {
+    None
+    Password
+    Keyring
+}
+
+methods LockMode {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            Password: 1
+            Keyring: 2
+        }
+    }
+
+    fn ToId(self) String {
+        match self {
+            Password: {
+                return "password"
+            }
+            Keyring: {
+                return "keyring"
+            }
+            _: {
+                return "none"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn LockModeOf(value i32) LockMode {
+    if value == 1 return LockMode.Password
+    if value == 2 return LockMode.Keyring
+    LockMode.None
+}
+
+fn LockModeFromId(id String) LockMode {
+    if id == "password" return LockMode.Password
+    if id == "keyring" return LockMode.Keyring
+    return LockMode.None
+}
+
+struct configData {
+    settings appcore.Settings
+}
+
+struct Config implements cells.Handle<Config> {
+    cell cells.Cell<configData>
+
+    fn Clone(self) Config { Config { cell = self.cell.Clone() } }
+
+    fn Same(self, other Config) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Settings(self) appcore.Settings { cells.Read(self.cell, fn(data configData) appcore.Settings { data.settings.Clone() }) }
+
+    fn SetSettings(self, value appcore.Settings) void { self.cell.Edit(fn(&data configData) void capture(value) { data.settings = value.Clone() }) }
+
+    fn LockMode(self) LockMode {
+        return LockModeFromId(self.Settings().GetString("lock-mode"))
+    }
+
+    fn SetLockMode(self, valueValue LockMode) void {
+        discard self.Settings().SetString("lock-mode", valueValue.ToId())
+    }
+
+    fn LockMinutes(self) i32 {
+        return self.Settings().GetInt("lock-minutes")
+    }
+
+    fn SetLockMinutes(self, valueValue i32) void {
+        discard self.Settings().SetInt("lock-minutes", numeric.ClampInt(valueValue, 1, 120))
+    }
+
+    fn Favicons(self) bool {
+        return self.Settings().GetBoolean("download-icons")
+    }
+
+    fn SetFavicons(self, valueValue bool) void {
+        discard self.Settings().SetBoolean("download-icons", valueValue)
+    }
+
+    fn ClearClipboard(self) bool {
+        return self.Settings().GetBoolean("clear-clipboard")
+    }
+
+    fn SetClearClipboard(self, valueValue bool) void {
+        discard self.Settings().SetBoolean("clear-clipboard", valueValue)
+    }
+
+    fn Migrate(self, path String) void {
+        if !values.FileExists(path) return
+        var failure Option<values.Fault> = .None
+        while true {
+            const parser = jsondoc.NewParser()
+            const got = parser.LoadFromFile(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const root = parser.GetRoot()
+            if !root.IsNull() && root.GetNodeType() == jsondoc.NodeType.Object {
+                const o = root.GetObject()
+                self.SetLockMode(LockModeFromId(o.GetStringMemberWithDefault("lock", "none")))
+                self.SetLockMinutes(values.IntOfI64(o.GetIntMemberWithDefault("lock_minutes", 5)))
+                self.SetFavicons(o.GetBooleanMemberWithDefault("favicons", true))
+                self.SetClearClipboard(o.GetBooleanMemberWithDefault("clear_clipboard", true))
+                gio.SettingsSync()
+            }
+            discard values.RenameFile(path, path + ".migrated")
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("authenticator: " + e.Message)
+            }
+            None: {}
+        }
+    }
+}
+
+fn NoConfig() Config { Config { cell = cells.NullCell<configData>() } }
+
+fn configFields() configData {
+
+    configData {
+        settings = appcore.NoSettings()
+    }
+}
+
+fn freshConfig() Config {
+
+    Config { cell = cells.NewCell(configFields()) }
+}
+
+fn NewConfig(legacyFile Option<String>) Config {
+    const made = freshConfig()
+    made.SetSettings(appcore.NewSettings("dev.sinty.authenticator"))
+    made.Migrate(cells.Or(legacyFile, values.JoinPath([values.UserConfigDirectory(), "singularity", "authenticator.json"])))
+    made
+}
+
+struct accountStoreData {
+    items cells.List<Account>
+    path String
+    changedEvent cells.Signal<bool>
+}
+
+struct AccountStore implements cells.Handle<AccountStore> {
+    cell cells.Cell<accountStoreData>
+
+    fn Clone(self) AccountStore { AccountStore { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccountStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Items(self) cells.List<Account> { cells.Read(self.cell, fn(data accountStoreData) cells.List<Account> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<Account>) void { self.cell.Edit(fn(&data accountStoreData) void capture(value) { data.items = value.Clone() }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data accountStoreData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data accountStoreData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data accountStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data accountStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data accountStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data accountStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Load(self) void {
+        self.Items().Clear()
+        if !values.FileExists(self.Path()) return
+        var failure Option<values.Fault> = .None
+        while true {
+            const parser = jsondoc.NewParser()
+            const got = parser.LoadFromFile(self.Path()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const root = parser.GetRoot()
+            if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return
+            for node in root.GetArray().GetElements().Items() {
+                if node.GetNodeType() != jsondoc.NodeType.Object continue
+                const a = AccountFromMetaJson(node.GetObject())
+                if !a.IsNull() {
+                    self.Items().Add(a.Clone())
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("authenticator: " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn Save(self) void {
+        const arr = jsondoc.NewArray()
+        for a in self.Items().Items() {
+            arr.AddElement(a.ToMetaJson())
+        }
+        const root = jsondoc.NewNode(jsondoc.NodeType.Array)
+        root.SetArray(arr)
+        const gen = jsondoc.NewGenerator()
+        gen.SetPretty(true)
+        gen.SetRoot(root)
+        var failure Option<values.Fault> = .None
+        while true {
+            discard values.MakeDirectories(values.DirectoryName(self.Path()))
+            const done = values.WriteFile(self.Path(), values.OctetsOfText(gen.ToData())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            discard gio.Chmod(self.Path(), 384)
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("authenticator: " + e.Message)
+            }
+            None: {}
+        }
+        self.EmitChanged()
+    }
+
+    fn Find(self, id String) Account {
+        for a in self.Items().Items() {
+            if a.IdValue() == id return a.Clone()
+        }
+        return NoAccount()
+    }
+
+    fn FindSame(self, other Account) Account {
+        for a in self.Items().Items() {
+            if a.Secret() != "" && a.SameAs(other) return a.Clone()
+        }
+        return NoAccount()
+    }
+
+    fn Sorted(self) cells.List<Account> {
+        const list = cells.Handles<Account>()
+        list.AddAll(self.Items())
+        list.Sort(fn(a Account, b Account) i32 {
+            const c = values.Collate(a.Title(), b.Title())
+            return c if c != 0 else values.Collate(a.Subtitle(), b.Subtitle())
+        })
+        return list
+    }
+
+    fn AllTags(self) cells.List<String> {
+        const seen = cells.TextTable()
+        for a in self.Items().Items() {
+            for t in a.Tags().Items() {
+                if !seen.Has(platform.CaseFold(t)) {
+                    seen.Set(platform.CaseFold(t), strings.Copy(t))
+                }
+            }
+        }
+        const list = cells.Texts()
+        list.AddAll(seen.Values())
+        list.Sort(fn(a2 String, b String) i32 {
+            values.Collate(a2, b)
+        })
+        return list.Copy()
+    }
+
+    fn RenameTag(self, from String, to String) void {
+        const name = AccountCleanTag(to)
+        if name == "" return
+        for a in self.Items().Items() {
+            if !a.HasTag(from) continue
+            var next = cells.Texts()
+            for t in a.Tags().Items() {
+                next.Add(strings.Copy(name) if platform.CaseFold(t) == platform.CaseFold(from) else strings.Copy(t))
+            }
+            a.ApplyTags(next)
+        }
+        self.Save()
+    }
+
+    fn RemoveTag(self, tag String) void {
+        for a in self.Items().Items() {
+            if !a.HasTag(tag) continue
+            var next = cells.Texts()
+            for t in a.Tags().Items() {
+                if platform.CaseFold(t) != platform.CaseFold(tag) {
+                    next.Add(strings.Copy(t))
+                }
+            }
+            a.SetTags(next.Copy())
+        }
+        self.Save()
+    }
+
+    fn UnlockSecrets(self) Result<bool, values.Fault> {
+        var holds = self.Items().Size() > 0
+        if holds {
+            const got = UnlockDefault() else fault { return .Err(fault) }
+            holds = !got
+        }
+        if holds {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.KeyringError.LOCKED", Tr("The keyring is locked.")))
+        }
+        for a in self.Items().Items() {
+            const got2 = Lookup(a.IdValue()) else fault { return .Err(fault) }
+            const s = cells.CopyOption(got2)
+            a.SetSecret(cells.Or(s, ""))
+            a.SetSecretMissing(s.IsNone() || Base32Decode(cells.OrEmpty(s)).IsNull())
+        }
+        self.EmitChanged()
+        .Ok(true)
+    }
+
+    fn ForgetSecrets(self) void {
+        for a in self.Items().Items() {
+            a.SetSecret("")
+        }
+        self.EmitChanged()
+    }
+
+    fn Put(self, a Account) Result<bool, values.Fault> {
+        if a.IdValue() == "" {
+            a.SetIdValue(values.NewUuid())
+        }
+        if a.Added() == 0 {
+            a.SetAdded(platform.DateTimeNowUtc().ToUnix())
+        }
+        const done = Store(a) else fault { return .Err(fault) }
+        discard done
+        a.SetSecretMissing(false)
+        var i = 0
+        while i < self.Items().Size() {
+            if self.Items().At(i).IdValue() == a.IdValue() {
+                self.Items().Set(i, a.Clone())
+                self.Save()
+                return .Ok(true)
+            }
+            i += 1
+        }
+        self.Items().Add(a.Clone())
+        self.Save()
+        .Ok(true)
+    }
+
+    fn UpdateMeta(self, a Account) void {
+        self.Save()
+    }
+
+    fn Remove(self, a Account) void {
+        var i = 0
+        while i < self.Items().Size() {
+            if self.Items().At(i).IdValue() == a.IdValue() {
+                discard self.Items().RemoveAt(i)
+                break
+            }
+            i += 1
+        }
+        self.Save()
+        Remove(a.IdValue())
+    }
+}
+
+fn NoAccountStore() AccountStore { AccountStore { cell = cells.NullCell<accountStoreData>() } }
+
+fn accountStoreFields() accountStoreData {
+
+    accountStoreData {
+        items = cells.Handles<Account>()
+        path = ""
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshAccountStore() AccountStore {
+
+    AccountStore { cell = cells.NewCell(accountStoreFields()) }
+}
+
+fn NewAccountStore(file Option<String>) AccountStore {
+    const made = freshAccountStore()
+    made.SetPath(cells.Or(file, values.JoinPath([values.UserDataDirectory(), "singularity-authenticator", "accounts.json"])))
+    made.Load()
+    made
+}

@@ -1,0 +1,251 @@
+package main
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.values
+import std.text as strings
+
+fn DefaultN() u64 { 32768 }
+
+fn MaxN() u64 { 262144 }
+
+fn Key() i32 { 32 }
+
+fn Nonce() i32 { 12 }
+
+fn Tag() i32 { 16 }
+
+fn Salt() i32 { 32 }
+
+fn PasswordSlot() i32 { 1 }
+
+fn VaultRandomBytes(n i32) values.Octets {
+    const buf = values.NewOctets(n)
+    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_vault:21", "function VaultBridge.random")
+    return buf.Copy()
+}
+
+fn VaultToHex(data values.Octets) String {
+    const sb = cells.NewWriter()
+    for b in data.Items() {
+        sb.Append(values.Hex(u64.From(b), 2))
+    }
+    return sb.Text()
+}
+
+fn FromHex(text String) values.Octets {
+    const t = cells.Strip(text)
+    if cells.Length(t) % 2 != 0 return values.NoOctets()
+    const outBytes = values.NewOctets(cells.Length(t) / 2)
+    for i in range(0, outBytes.Size(), 1) {
+        const hi = values.HexDigitValue(values.UintOfI8(values.SmallOfU8(cells.ByteAt(t, 2 * i))))
+        const lo = values.HexDigitValue(values.UintOfI8(values.SmallOfU8(cells.ByteAt(t, 2 * i + 1))))
+        if hi < 0 || lo < 0 return values.NoOctets()
+        outBytes.Set(i, values.ByteOfI32(values.ShlI32(hi, 4) | lo))
+    }
+    return outBytes.Copy()
+}
+
+fn VaultDerive(password String, salt values.Octets, n u64, r i32, p i32) Result<values.Octets, values.Fault> {
+    if r != 8 {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.UNSUPPORTED", Tr("Unsupported key settings in this backup.")))
+    }
+    if n < 2 || n > MaxN() || (n & values.SubU64(n, 1)) != 0 || p < 1 || p > 16 {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("The backup has invalid key settings.")))
+    }
+    const key = values.NewOctets(Key())
+    if !unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_vault:47", "function VaultBridge.scrypt") {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.FAILED", Tr("Couldn't process the password.")))
+    }
+    return .Ok(key.Copy())
+}
+
+fn Encrypt(key values.Octets, nonce values.Octets, plain values.Octets, &tag values.Octets) Result<values.Octets, values.Fault> {
+    const cipher = values.NewOctets(plain.Size())
+    tag = values.NewOctets(Tag())
+    const got = Seal(key, nonce, plain) else fault { return .Err(fault) }
+    if !got {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.FAILED", Tr("Encryption failed.")))
+    }
+    return .Ok(cipher.Copy())
+}
+
+fn Decrypt(key values.Octets, nonce values.Octets, cipher values.Octets, tag values.Octets) values.Octets {
+    if key.Size() != Key() || tag.Size() != Tag() || nonce.Size() == 0 return values.NoOctets()
+    const plain = values.NewOctets(cipher.Size())
+    const got = Open(key, nonce) else fault { panic(fault.Message) }
+    if !got return values.NoOctets()
+    return plain.Copy()
+}
+
+fn AddParams(b jsondoc.Builder, nonce values.Octets, tag values.Octets) void {
+    b.BeginObject()
+    b.SetMemberName("nonce")
+    b.AddStringValue(VaultToHex(nonce))
+    b.SetMemberName("tag")
+    b.AddStringValue(VaultToHex(tag))
+    b.EndObject()
+}
+
+fn Seal(dbJson String, password String, n u64) Result<String, values.Fault> {
+    const master = VaultRandomBytes(Key())
+    const salt = VaultRandomBytes(Salt())
+    const got = VaultDerive(password, salt, n, 8, 1) else fault { return .Err(fault) }
+    const slotKey = got.Clone()
+    const slotNonce = VaultRandomBytes(Nonce())
+    var slotTag = values.NoOctets()
+    const got2 = Encrypt(slotKey, slotNonce, master, &slotTag) else fault { return .Err(fault) }
+    const wrapped = got2.Clone()
+    const dbNonce = VaultRandomBytes(Nonce())
+    var dbTag = values.NoOctets()
+    const got3 = Encrypt(master, dbNonce, values.OctetsOfText(dbJson), &dbTag) else fault { return .Err(fault) }
+    const db = got3.Clone()
+    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_vault:82", "function GLib.Memory.set")
+    unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_vault:83", "function GLib.Memory.set")
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("version")
+    b.AddIntValue(1)
+    b.SetMemberName("header")
+    b.BeginObject()
+    b.SetMemberName("slots")
+    b.BeginArray()
+    b.BeginObject()
+    b.SetMemberName("type")
+    b.AddIntValue(i64.From(PasswordSlot()))
+    b.SetMemberName("uuid")
+    b.AddStringValue(values.NewUuid())
+    b.SetMemberName("key")
+    b.AddStringValue(VaultToHex(wrapped))
+    b.SetMemberName("key_params")
+    AddParams(b, slotNonce, slotTag)
+    b.SetMemberName("n")
+    b.AddIntValue(values.LongOfU64(n))
+    b.SetMemberName("r")
+    b.AddIntValue(8)
+    b.SetMemberName("p")
+    b.AddIntValue(1)
+    b.SetMemberName("salt")
+    b.AddStringValue(VaultToHex(salt))
+    b.SetMemberName("repaired")
+    b.AddBooleanValue(true)
+    b.SetMemberName("is_backup")
+    b.AddBooleanValue(false)
+    b.EndObject()
+    b.EndArray()
+    b.SetMemberName("params")
+    AddParams(b, dbNonce, dbTag)
+    b.EndObject()
+    b.SetMemberName("db")
+    b.AddStringValue(values.EncodeBase64(db))
+    b.EndObject()
+    const gen = jsondoc.NewGenerator()
+    gen.SetPretty(true)
+    gen.SetRoot(b.GetRoot())
+    return .Ok(gen.ToData())
+}
+
+fn HexMember(o jsondoc.Object, name String, length i32) Result<values.Octets, values.Fault> {
+    var v = values.NoOctets()
+    if o.HasMember(name) && o.GetMember(name).GetValueKind() == jsondoc.ValueKind.Text {
+        v = FromHex(o.GetStringMember(name))
+    }
+    if v.IsNull() || length >= 0 && v.Size() != length {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("The backup is damaged.")))
+    }
+    return .Ok(v.Copy())
+}
+
+fn IntMember(o jsondoc.Object, name String) Result<i64, values.Fault> {
+    if !o.HasMember(name) || o.GetMember(name).GetValueKind() != jsondoc.ValueKind.Int {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("The backup is damaged.")))
+    }
+    return .Ok(o.GetIntMember(name))
+}
+
+fn ObjectMember(o jsondoc.Object, name String) Result<jsondoc.Object, values.Fault> {
+    if !o.HasMember(name) || o.GetMember(name).GetNodeType() != jsondoc.NodeType.Object {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("The backup is damaged.")))
+    }
+    return .Ok(o.GetObjectMember(name))
+}
+
+fn Open(text String, password String) Result<String, values.Fault> {
+    const parser = jsondoc.NewParser()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = parser.LoadFromData(text) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("The file is not valid JSON.")))
+        }
+        None: {}
+    }
+    const root = parser.GetRoot()
+    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("This is not an Aegis backup.")))
+    }
+    const top = root.GetObject()
+    const got = ObjectMember(top, "header") else fault { return .Err(fault) }
+    const header = got.Clone()
+    if !header.HasMember("slots") || header.GetMember("slots").GetNodeType() != jsondoc.NodeType.Array {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("This backup is not encrypted.")))
+    }
+    const got2 = ObjectMember(header, "params") else fault { return .Err(fault) }
+    const params = got2.Clone()
+    const got3 = HexMember(params, "nonce", Nonce()) else fault { return .Err(fault) }
+    const dbNonce = got3.Clone()
+    const got4 = HexMember(params, "tag", Tag()) else fault { return .Err(fault) }
+    const dbTag = got4.Clone()
+    if !top.HasMember("db") || top.GetMember("db").GetValueKind() != jsondoc.ValueKind.Text {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("The backup is damaged.")))
+    }
+    const db = values.DecodeBase64(top.GetStringMember("db"))
+    var anyPassword = false
+    for node in header.GetArrayMember("slots").GetElements().Items() {
+        if node.GetNodeType() != jsondoc.NodeType.Object continue
+        const slot = node.GetObject()
+        if !slot.HasMember("type") || slot.GetMember("type").GetValueKind() != jsondoc.ValueKind.Int || slot.GetIntMember("type") != i64.From(PasswordSlot()) continue
+        anyPassword = true
+        const got5 = HexMember(slot, "salt", -1) else fault { return .Err(fault) }
+        const salt = got5.Clone()
+        const got6 = HexMember(slot, "key", Key()) else fault { return .Err(fault) }
+        const wrapped = got6.Clone()
+        const got7 = ObjectMember(slot, "key_params") else fault { return .Err(fault) }
+        const keyParams = got7.Clone()
+        const got8 = IntMember(slot, "n") else fault { return .Err(fault) }
+        const got9 = IntMember(slot, "r") else fault { return .Err(fault) }
+        const got10 = IntMember(slot, "p") else fault { return .Err(fault) }
+        const got11 = VaultDerive(password, salt, values.UlongOfI64(got8), values.IntOfI64(got9), values.IntOfI64(got10)) else fault { return .Err(fault) }
+        const key = got11.Clone()
+        const got12 = HexMember(keyParams, "nonce", -1) else fault { return .Err(fault) }
+        const got13 = HexMember(keyParams, "tag", Tag()) else fault { return .Err(fault) }
+        const master = Decrypt(key, got12, wrapped, got13)
+        unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_vault:165", "function GLib.Memory.set")
+        if master.IsNull() continue
+        const plain = Decrypt(master, dbNonce, db, dbTag)
+        unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_vault:168", "function GLib.Memory.set")
+        if plain.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("The backup is damaged.")))
+        }
+        const buf = values.NewOctets(plain.Size() + 1)
+        buf.Write(0, plain, 0, plain.Size())
+        const result = strings.Copy(buf.Text())
+        unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_vault:173", "function GLib.Memory.set")
+        unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_vault:174", "function GLib.Memory.set")
+        if !values.IsUtf8(result) {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("The backup is damaged.")))
+        }
+        return .Ok(strings.Copy(result))
+    }
+    if !anyPassword {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.UNSUPPORTED", Tr("This backup opens only with a fingerprint on its phone. Export it again from Aegis with a password.")))
+    }
+    return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.WRONG_PASSWORD", Tr("Wrong password.")))
+}

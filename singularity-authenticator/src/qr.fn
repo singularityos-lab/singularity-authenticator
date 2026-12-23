@@ -1,0 +1,57 @@
+package main
+
+import sinty.cells
+import sinty.drawing
+import sinty.numeric
+import sinty.values
+
+fn Available() bool { true }
+
+fn ToGray(pixbuf drawing.Picture) values.Octets {
+    const w = pixbuf.Width()
+    const h = pixbuf.Height()
+    const stride = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_qr:7", "member Gdk.Pixbuf.rowstride of Gdk.Pixbuf")
+    const n = 4
+    const alpha = true
+    const px = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane19_vala_singularity-authenticator_qr:9", "call Gdk.Pixbuf.get_pixels_with_length on Gdk.Pixbuf")
+    const gray = values.NewOctets(w * h)
+    for y in range(0, h, 1) {
+        for x in range(0, w, 1) {
+            const i = y * stride + x * n
+            const r = i32.From(px.At(i))
+            const g = i32.From(px.At(i + 1))
+            const b = i32.From(px.At(i + 2))
+            var lum = (r * 299 + g * 587 + b * 114) / 1000
+            if alpha {
+                const a = i32.From(px.At(i + 3))
+                lum = (lum * a + 255 * (255 - a)) / 255
+            }
+            gray.Set(y * w + x, values.ByteOfI32(lum))
+        }
+    }
+    return gray.Copy()
+}
+
+fn DecodePixbuf(source drawing.Picture) cells.List<String> {
+    var pixbuf = source.Clone()
+    if 4 < 3 return cells.Texts()
+    const longest = numeric.MaxInt(pixbuf.Width(), pixbuf.Height())
+    if longest > 2400 {
+        const k = 2400.0 / f64.From(longest)
+        pixbuf = pixbuf.Scaled(values.IntOfF64(f64.From(pixbuf.Width()) * k), values.IntOfF64(f64.From(pixbuf.Height()) * k))
+    }
+    var found = Base32Decode(ToGray(pixbuf))
+    if found.Size() == 0 && longest < 400 {
+        const big = pixbuf.Scaled(pixbuf.Width() * 3, pixbuf.Height() * 3)
+        found = Base32Decode(ToGray(big))
+    }
+    return found.Copy()
+}
+
+fn DecodeFile(path String) Result<cells.List<String>, values.Fault> {
+    const got = drawing.OpenPicture(path) else fault { return .Err(fault) }
+    const pixbuf = got.Clone()
+    const t = pixbuf.Clone()
+    const found = t.Clone()
+    return .Ok(DecodePixbuf(found.Clone() if !found.IsNull() else pixbuf.Clone()))
+}

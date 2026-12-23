@@ -1,0 +1,969 @@
+package main
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct accountData {
+    id String
+    issuer String
+    name String
+    kind Kind
+    algorithm Algorithm
+    digits i32
+    period i32
+    counter u64
+    secret String
+    added i64
+    secretMissing bool
+    favorite bool
+    tags cells.List<String>
+}
+
+struct Account implements cells.Handle<Account> {
+    cell cells.Cell<accountData>
+
+    fn Clone(self) Account { Account { cell = self.cell.Clone() } }
+
+    fn Same(self, other Account) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Issuer(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.issuer) }) }
+
+    fn SetIssuer(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.issuer = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Kind(self) Kind { cells.Read(self.cell, fn(data accountData) Kind { data.kind }) }
+
+    fn SetKind(self, value Kind) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.kind = value }) }
+
+    fn Algorithm(self) Algorithm { cells.Read(self.cell, fn(data accountData) Algorithm { data.algorithm }) }
+
+    fn SetAlgorithm(self, value Algorithm) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.algorithm = value }) }
+
+    fn Digits(self) i32 { cells.Read(self.cell, fn(data accountData) i32 { data.digits }) }
+
+    fn SetDigits(self, value i32) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.digits = value }) }
+
+    fn Period(self) i32 { cells.Read(self.cell, fn(data accountData) i32 { data.period }) }
+
+    fn SetPeriod(self, value i32) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.period = value }) }
+
+    fn Counter(self) u64 { cells.Read(self.cell, fn(data accountData) u64 { data.counter }) }
+
+    fn SetCounter(self, value u64) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.counter = value }) }
+
+    fn Secret(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.secret) }) }
+
+    fn SetSecret(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.secret = strings.Copy(value) }) }
+
+    fn Added(self) i64 { cells.Read(self.cell, fn(data accountData) i64 { data.added }) }
+
+    fn SetAdded(self, value i64) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.added = value }) }
+
+    fn SecretMissing(self) bool { cells.Read(self.cell, fn(data accountData) bool { data.secretMissing }) }
+
+    fn SetSecretMissing(self, value bool) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.secretMissing = value }) }
+
+    fn Favorite(self) bool { cells.Read(self.cell, fn(data accountData) bool { data.favorite }) }
+
+    fn SetFavorite(self, value bool) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.favorite = value }) }
+
+    fn Tags(self) cells.List<String> { cells.Read(self.cell, fn(data accountData) cells.List<String> { data.tags.Clone() }) }
+
+    fn SetTags(self, value cells.List<String>) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.tags = value.Clone() }) }
+
+    fn Title(self) String {
+        if self.Issuer() != "" return self.Issuer()
+        if self.Name() != "" return self.Name()
+        return Tr("Unnamed Account")
+    }
+
+    fn Subtitle(self) String {
+        return self.Name() if self.Issuer() != "" else ""
+    }
+
+    fn CodeDigits(self) i32 {
+        return 5 if self.Kind() == Kind.Steam else self.Digits()
+    }
+
+    fn CodePeriod(self) i32 {
+        return 30 if self.Kind() == Kind.Steam else self.Period()
+    }
+
+    fn Code(self, unixTime i64) Option<String> {
+        const key = Base32Decode(self.Secret())
+        if key.IsNull() return .None
+        const subject = self.Kind()
+        match subject {
+            Hotp: {
+                return .Some(Hotp(key, self.Counter(), self.Digits(), self.Algorithm()))
+            }
+            Steam: {
+                return .Some(Steam(key, unixTime))
+            }
+            _: {
+                return .Some(Totp(key, unixTime, self.Period(), self.Digits(), self.Algorithm()))
+            }
+        }
+    }
+
+    fn Validate(self) Option<String> {
+        if Base32Decode(self.Secret()).IsNull() return .Some(Tr("Invalid secret key. Use the letters A to Z and the digits 2 to 7."))
+        if self.Kind() != Kind.Steam && (self.Digits() < 6 || self.Digits() > 8) return .Some(Tr("Codes must have 6, 7 or 8 digits."))
+        if self.Kind() == Kind.Totp && (self.Period() < 1 || self.Period() > 3600) return .Some(Tr("The period must be between 1 second and 1 hour."))
+        return .None
+    }
+
+    fn ApplyTags(self, list cells.List<String>) void {
+        var result = cells.Texts()
+        for raw in list.Items() {
+            const t = AccountCleanTag(raw)
+            if t == "" continue
+            var dup = false
+            for have in result.Items() {
+                if platform.CaseFold(have) == platform.CaseFold(t) {
+                    dup = true
+                }
+            }
+            if !dup && result.Size() < 20 {
+                result.Add(strings.Copy(t))
+            }
+        }
+        self.SetTags(result.Copy())
+    }
+
+    fn SetTagsText(self, text String) void {
+        self.ApplyTags(cells.Split(text, ",", 0))
+    }
+
+    fn TagsText(self) String {
+        return cells.Join(", ", self.Tags())
+    }
+
+    fn HasTag(self, tag String) bool {
+        for t in self.Tags().Items() {
+            if platform.CaseFold(t) == platform.CaseFold(tag) return true
+        }
+        return false
+    }
+
+    fn SameAs(self, other Account) bool {
+        return Clean(self.Secret()) == Clean(other.Secret()) && self.Kind() == other.Kind() && values.Down(self.Issuer()) == values.Down(other.Issuer()) && values.Down(self.Name()) == values.Down(other.Name())
+    }
+
+    fn Copy(self) Account {
+        const a = NewAccount()
+        a.SetIdValue(self.IdValue())
+        a.SetIssuer(self.Issuer())
+        a.SetName(self.Name())
+        a.SetKind(self.Kind())
+        a.SetAlgorithm(self.Algorithm())
+        a.SetDigits(self.Digits())
+        a.SetPeriod(self.Period())
+        a.SetCounter(self.Counter())
+        a.SetSecret(self.Secret())
+        a.SetAdded(self.Added())
+        a.SetSecretMissing(self.SecretMissing())
+        a.SetFavorite(self.Favorite())
+        a.SetTags(self.Tags().Copy())
+        return a
+    }
+
+    fn ToMetaJson(self) jsondoc.Node {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("id")
+        b.AddStringValue(self.IdValue())
+        b.SetMemberName("issuer")
+        b.AddStringValue(self.Issuer())
+        b.SetMemberName("name")
+        b.AddStringValue(self.Name())
+        b.SetMemberName("type")
+        b.AddStringValue(self.Kind().ToId())
+        b.SetMemberName("algorithm")
+        b.AddStringValue(self.Algorithm().ToId())
+        b.SetMemberName("digits")
+        b.AddIntValue(i64.From(self.Digits()))
+        b.SetMemberName("period")
+        b.AddIntValue(i64.From(self.Period()))
+        b.SetMemberName("counter")
+        b.AddIntValue(values.LongOfU64(self.Counter()))
+        b.SetMemberName("added")
+        b.AddIntValue(self.Added())
+        if self.Favorite() {
+            b.SetMemberName("favorite")
+            b.AddBooleanValue(true)
+        }
+        b.SetMemberName("tags")
+        b.BeginArray()
+        for t in self.Tags().Items() {
+            b.AddStringValue(t)
+        }
+        b.EndArray()
+        b.EndObject()
+        return b.GetRoot()
+    }
+
+    fn ToUri(self) String {
+        const sb = cells.NewWriterWith("otpauth://")
+        sb.Append(self.Kind().ToId())
+        sb.AppendChar(47)
+        if self.Issuer() != "" {
+            sb.Append(AccountEscape(self.Issuer()))
+            sb.AppendChar(58)
+        }
+        sb.Append(AccountEscape(self.Name()))
+        sb.Append("?secret=")
+        sb.Append(Clean(self.Secret()))
+        if self.Issuer() != "" {
+            sb.Append("&issuer=" + AccountEscape(self.Issuer()))
+        }
+        if self.Kind() != Kind.Steam {
+            sb.Append("&algorithm=" + self.Algorithm().ToId())
+            sb.Append("&digits=" + format.I32(self.Digits()))
+        }
+        if self.Kind() == Kind.Totp {
+            sb.Append("&period=" + format.I32(self.Period()))
+        }
+        if self.Kind() == Kind.Hotp {
+            sb.Append("&counter=" + format.U64(self.Counter()))
+        }
+        return sb.Text()
+    }
+}
+
+fn NoAccount() Account { Account { cell = cells.NullCell<accountData>() } }
+
+fn accountFields() accountData {
+
+    accountData {
+        id = ""
+        issuer = ""
+        name = ""
+        kind = Kind.Totp
+        algorithm = Algorithm.Sha1
+        digits = 6
+        period = 30
+        counter = 0
+        secret = ""
+        added = 0
+        secretMissing = false
+        favorite = false
+        tags = cells.Texts()
+    }
+}
+
+fn freshAccount() Account {
+
+    Account { cell = cells.NewCell(accountFields()) }
+}
+
+fn NewAccount() Account {
+    const made = freshAccount()
+    made
+}
+
+fn AccountGroupCode(code String) String {
+    if cells.Length(code) < 6 return strings.Copy(code)
+    var half = cells.Length(code) / 2 + (1 if cells.Length(code) == 7 else 0)
+    if cells.Length(code) == 8 {
+        half = 4
+    }
+    return cells.Substring(code, 0, half) + " " + cells.Substring(code, half, -1)
+}
+
+fn AccountCleanTag(text String) String {
+    const sb = cells.NewWriter()
+    var space = false
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(text, &i, &c) {
+        if cells.IsSpace(c) || c == 44 {
+            space = sb.Len() > 0
+            continue
+        }
+        if values.IsControl(c) continue
+        if space {
+            sb.AppendChar(32)
+        }
+        space = false
+        sb.AppendChar(c)
+    }
+    var t = sb.Text()
+    if cells.CharCount(t) > 32 {
+        t = cells.Substring(t, 0, cells.CharOffset(t, 32))
+    }
+    return t
+}
+
+fn AccountFromMetaJson(o jsondoc.Object) Account {
+    const id = o.GetStringMemberWithDefault("id", "")
+    if false || id == "" return NoAccount()
+    const a = NewAccount()
+    a.SetIdValue(strings.Copy(id))
+    a.SetIssuer(o.GetStringMemberWithDefault("issuer", ""))
+    a.SetName(o.GetStringMemberWithDefault("name", ""))
+    const found = KindFromId(o.GetStringMemberWithDefault("type", "totp"))
+    a.SetKind(values.Must(found) if !found.IsNone() else values.Must(.Some(Kind.Totp)))
+    const found2 = AlgorithmFromId(o.GetStringMemberWithDefault("algorithm", "SHA1"))
+    a.SetAlgorithm(values.Must(found2) if !found2.IsNone() else values.Must(.Some(Algorithm.Sha1)))
+    a.SetDigits(values.IntOfI64(o.GetIntMemberWithDefault("digits", 6)))
+    a.SetPeriod(values.IntOfI64(o.GetIntMemberWithDefault("period", 30)))
+    a.SetCounter(values.UlongOfI64(values.MaxLong(0, o.GetIntMemberWithDefault("counter", 0))))
+    a.SetAdded(o.GetIntMemberWithDefault("added", 0))
+    a.SetFavorite(o.GetBooleanMemberWithDefault("favorite", false))
+    if o.HasMember("tags") && o.GetMember("tags").GetNodeType() == jsondoc.NodeType.Array {
+        var found3 = cells.Texts()
+        for node in o.GetArrayMember("tags").GetElements().Items() {
+            if node.GetValueKind() == jsondoc.ValueKind.Text {
+                found3.Add(cells.OrEmpty(node.GetString()))
+            }
+        }
+        a.ApplyTags(found3)
+    }
+    return a
+}
+
+fn AccountDecodeComponent(text String, plusIsSpace bool) String {
+    const s = values.Replaced(text, "+", " ") if plusIsSpace else strings.Copy(text)
+    return cells.OrEmpty(values.EitherText(platform.UriUnescape(s, ""), .Some(strings.Copy(s))))
+}
+
+fn AccountParseUri(text String) Result<Account, values.Fault> {
+    const uri = cells.Strip(text)
+    const sep = cells.IndexOf(uri, "://", 0)
+    if sep <= 0 {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("This is not an otpauth:// link.")))
+    }
+    const scheme = values.Down(cells.Substring(uri, 0, sep))
+    if scheme == "otpauth-migration" {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.UNSUPPORTED", Tr("Google Authenticator export. Import it to add every account.")))
+    }
+    if scheme != "otpauth" {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("This is not an otpauth:// link.")))
+    }
+    var rest = cells.Substring(uri, sep + 3, -1)
+    var query = ""
+    const q = cells.IndexOfChar(rest, 63, 0)
+    if q >= 0 {
+        query = cells.Substring(rest, q + 1, -1)
+        rest = cells.Substring(rest, 0, q)
+    }
+    const hash = cells.IndexOfChar(query, 35, 0)
+    if hash >= 0 {
+        query = cells.Substring(query, 0, hash)
+    }
+    var typeValue = strings.Copy(rest)
+    var label = ""
+    const slash = cells.IndexOfChar(rest, 47, 0)
+    if slash >= 0 {
+        typeValue = cells.Substring(rest, 0, slash)
+        label = AccountDecodeComponent(cells.Substring(rest, slash + 1, -1), false)
+    }
+    const kind = KindFromId(typeValue)
+    if kind.IsNone() {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.UNSUPPORTED", i18n.Fill1(Tr("The code type “%s” is not supported."), typeValue)))
+    }
+    const a = NewAccount()
+    a.SetKind(values.Must(kind))
+    var labelIssuer = ""
+    const colon = cells.IndexOfChar(label, 58, 0)
+    if colon >= 0 {
+        labelIssuer = cells.Strip(cells.Substring(label, 0, colon))
+        a.SetName(cells.Strip(cells.Substring(label, colon + 1, -1)))
+    } else {
+        a.SetName(cells.Strip(label))
+    }
+    var secret Option<String> = .None
+    var issuer Option<String> = .None
+    var haveCounter = false
+    for pair in cells.Split(query, "&", 0).Items() {
+        if pair == "" continue
+        const eq = cells.IndexOfChar(pair, 61, 0)
+        const key = values.Down(cells.Substring(pair, 0, eq) if eq >= 0 else strings.Copy(pair))
+        const raw = cells.Substring(pair, eq + 1, -1) if eq >= 0 else ""
+        if key == "secret" {
+            secret = .Some(AccountDecodeComponent(raw, false))
+        }
+        if key == "issuer" {
+            issuer = .Some(cells.Strip(AccountDecodeComponent(raw, true)))
+        }
+        if key == "algorithm" {
+            const alg = AlgorithmFromId(AccountDecodeComponent(raw, false))
+            if alg.IsNone() {
+                return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.UNSUPPORTED", i18n.Fill1(Tr("The algorithm “%s” is not supported."), raw)))
+            }
+            a.SetAlgorithm(values.Must(alg))
+        }
+        if key == "digits" {
+            var d i64 = 0
+            if !values.TryLong(raw, &d) {
+                return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("Invalid number of digits.")))
+            }
+            a.SetDigits(values.IntOfI64(values.ClampI64(d, 0, 100)))
+        }
+        if key == "period" {
+            var p i64 = 0
+            if !values.TryLong(raw, &p) || p <= 0 || p > 3600 {
+                return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("Invalid period.")))
+            }
+            a.SetPeriod(values.IntOfI64(p))
+        }
+        if key == "counter" {
+            var c u64 = 0
+            if raw == "" || !AccountAllDigits(raw) || !values.TryUlong(raw, &c) {
+                return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("Invalid counter.")))
+            }
+            a.SetCounter(c)
+            haveCounter = true
+        }
+        if key == "encoder" {
+            if values.Down(AccountDecodeComponent(raw, false)) == "steam" {
+                a.SetKind(Kind.Steam)
+            }
+        }
+    }
+    if secret.IsNone() || Clean(cells.OrEmpty(secret)) == "" {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The link has no secret key.")))
+    }
+    if Base32Decode(cells.OrEmpty(secret)).IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("Invalid secret key in the link.")))
+    }
+    a.SetSecret(Clean(cells.OrEmpty(secret)))
+    a.SetIssuer(cells.OrEmpty(cells.CopyOption(issuer) if !issuer.IsNone() && !cells.IsText(issuer, "") else .Some(strings.Copy(labelIssuer))))
+    if a.Kind() == Kind.Hotp && !haveCounter {
+        a.SetCounter(0)
+    }
+    if a.Kind() == Kind.Steam {
+        a.SetDigits(5)
+        a.SetPeriod(30)
+        a.SetAlgorithm(Algorithm.Sha1)
+        if a.Issuer() == "" {
+            a.SetIssuer("Steam")
+        }
+    } else {
+        if a.Digits() < 6 || a.Digits() > 8 {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.UNSUPPORTED", i18n.Fill1(Tr("Codes with %d digits are not supported."), format.I32(a.Digits()))))
+        }
+    }
+    return .Ok(a)
+}
+
+fn AccountAllDigits(text String) bool {
+    for i in range(0, cells.Length(text), 1) {
+        if !cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(text, i)))) return false
+    }
+    return true
+}
+
+fn AccountEscape(text String) String {
+    return platform.UriEscape(text, "", false)
+}
+
+struct importResultData {
+    accounts cells.List<Account>
+    skipped i32
+    format String
+    note String
+}
+
+enum importResultSort {
+    Plain
+    MigrationResult(cells.Cell<migrationResultData>)
+}
+
+methods importResultSort {
+    fn Clone(self) importResultSort {
+        match self {
+            Plain: .Plain
+            MigrationResult(held): .MigrationResult(held.Clone())
+        }
+    }
+
+    fn asMigrationResult(self, node ImportResult) MigrationResult {
+        match self {
+            MigrationResult(held): MigrationResult { base = node.Clone() cell = held.Clone() }
+            _: NoMigrationResult()
+        }
+    }
+
+    fn isMigrationResult(self) bool {
+        match self {
+            MigrationResult(_held): true
+            _: false
+        }
+    }
+}
+
+struct ImportResult implements cells.Handle<ImportResult> {
+    cell cells.Cell<importResultData>
+    sort importResultSort
+
+    fn Clone(self) ImportResult { ImportResult { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other ImportResult) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Accounts(self) cells.List<Account> { cells.Read(self.cell, fn(data importResultData) cells.List<Account> { data.accounts.Clone() }) }
+
+    fn SetAccounts(self, value cells.List<Account>) void { self.cell.Edit(fn(&data importResultData) void capture(value) { data.accounts = value.Clone() }) }
+
+    fn Skipped(self) i32 { cells.Read(self.cell, fn(data importResultData) i32 { data.skipped }) }
+
+    fn SetSkipped(self, value i32) void { self.cell.Edit(fn(&data importResultData) void capture(value) { data.skipped = value }) }
+
+    fn Format(self) String { cells.Read(self.cell, fn(data importResultData) String { strings.Copy(data.format) }) }
+
+    fn SetFormat(self, value String) void { self.cell.Edit(fn(&data importResultData) void capture(value) { data.format = strings.Copy(value) }) }
+
+    fn Note(self) String { cells.Read(self.cell, fn(data importResultData) String { strings.Copy(data.note) }) }
+
+    fn SetNote(self, value String) void { self.cell.Edit(fn(&data importResultData) void capture(value) { data.note = strings.Copy(value) }) }
+
+    fn AsMigrationResult(self) MigrationResult { self.sort.asMigrationResult(self) }
+
+    fn IsMigrationResult(self) bool { self.sort.isMigrationResult() }
+}
+
+fn NoImportResult() ImportResult { ImportResult { cell = cells.NullCell<importResultData>() sort = .Plain } }
+
+fn importResultFields() importResultData {
+
+    importResultData {
+        accounts = cells.Handles<Account>()
+        skipped = 0
+        format = ""
+        note = ""
+    }
+}
+
+fn freshImportResult() ImportResult {
+
+    ImportResult { cell = cells.NewCell(importResultFields()) sort = .Plain }
+}
+
+fn NewImportResult() ImportResult {
+    const made = freshImportResult()
+    made
+}
+
+fn ParseJson(text String) Result<jsondoc.Node, values.Fault> {
+    const parser = jsondoc.NewParser()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = parser.LoadFromData(text) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The file is not valid JSON.")))
+        }
+        None: {}
+    }
+    const root = parser.GetRoot()
+    if root.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The file is empty.")))
+    }
+    return .Ok(root)
+}
+
+fn Str(o jsondoc.Object, name String) String {
+    if !o.HasMember(name) return ""
+    const n = o.GetMember(name)
+    if n.GetNodeType() != jsondoc.NodeType.Value return ""
+    if n.GetValueKind() == jsondoc.ValueKind.Text return cells.OrEmpty(n.GetString())
+    if n.GetValueKind() == jsondoc.ValueKind.Int return format.I64(n.GetInt())
+    return ""
+}
+
+fn Num(o jsondoc.Object, name String, fallback i64) i64 {
+    if !o.HasMember(name) return fallback
+    const n = o.GetMember(name)
+    if n.GetNodeType() != jsondoc.NodeType.Value return fallback
+    if n.GetValueKind() == jsondoc.ValueKind.Int return n.GetInt()
+    if n.GetValueKind() == jsondoc.ValueKind.Text {
+        var v i64 = 0
+        if values.TryLong(cells.OrEmpty(n.GetString()), &v) return v
+    }
+    return fallback
+}
+
+fn Finish(a Account) bool {
+    a.SetSecret(Clean(a.Secret()))
+    if a.Kind() == Kind.Steam {
+        a.SetDigits(5)
+        a.SetPeriod(30)
+        a.SetAlgorithm(Algorithm.Sha1)
+    }
+    if a.Kind() != Kind.Steam && a.Digits() == 0 {
+        a.SetDigits(6)
+    }
+    if a.Period() <= 0 {
+        a.SetPeriod(30)
+    }
+    return a.Validate().IsNone()
+}
+
+fn ParseAegis(text String) Result<ImportResult, values.Fault> {
+    const got = ParseJson(text) else fault { return .Err(fault) }
+    const root = got.Clone()
+    if root.GetNodeType() != jsondoc.NodeType.Object {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("This is not an Aegis backup.")))
+    }
+    const top = root.GetObject()
+    if !top.HasMember("db") {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("This is not an Aegis backup.")))
+    }
+    const dbNode = top.GetMember("db")
+    var slots = false
+    if top.HasMember("header") && top.GetMember("header").GetNodeType() == jsondoc.NodeType.Object {
+        const header = top.GetObjectMember("header")
+        slots = header.HasMember("slots") && header.GetMember("slots").GetNodeType() != jsondoc.NodeType.Null
+    }
+    if slots || dbNode.GetNodeType() == jsondoc.NodeType.Value {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.ENCRYPTED", Tr("This Aegis backup is encrypted with a password.")))
+    }
+    if dbNode.GetNodeType() != jsondoc.NodeType.Object {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("This is not an Aegis backup.")))
+    }
+    return .Ok(ParseAegisDb(dbNode.GetObject()))
+}
+
+fn ParseAegisEncrypted(text String, password String) Result<ImportResult, values.Fault> {
+    const got = Open(text, password) else fault { return .Err(fault) }
+    const plain = strings.Copy(got)
+    const got2 = ParseJson(plain) else fault { return .Err(fault) }
+    const root = got2.Clone()
+    if root.GetNodeType() != jsondoc.NodeType.Object {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.VaultError.INVALID", Tr("The backup is damaged.")))
+    }
+    return .Ok(ParseAegisDb(root.GetObject()))
+}
+
+fn AegisGroups(db jsondoc.Object) cells.Map<String, String> {
+    const groups = cells.TextTable()
+    if !db.HasMember("groups") || db.GetMember("groups").GetNodeType() != jsondoc.NodeType.Array return groups
+    for node in db.GetArrayMember("groups").GetElements().Items() {
+        if node.GetNodeType() != jsondoc.NodeType.Object continue
+        const g = node.GetObject()
+        const uuid = Str(g, "uuid")
+        const name = Str(g, "name")
+        if uuid != "" && name != "" {
+            groups.Set(strings.Copy(uuid), strings.Copy(name))
+        }
+    }
+    return groups
+}
+
+fn EntryTags(e jsondoc.Object, groups cells.Map<String, String>) cells.List<String> {
+    var tags = cells.Texts()
+    if e.HasMember("groups") && e.GetMember("groups").GetNodeType() == jsondoc.NodeType.Array {
+        for node in e.GetArrayMember("groups").GetElements().Items() {
+            if node.GetValueKind() != jsondoc.ValueKind.Text continue
+            const name = groups.Get(cells.OrEmpty(node.GetString()))
+            if !name.IsNone() {
+                tags.Add(cells.OrEmpty(name))
+            }
+        }
+    }
+    const legacy = Str(e, "group")
+    if legacy != "" {
+        tags.Add(strings.Copy(legacy))
+    }
+    return tags.Copy()
+}
+
+fn ParseAegisDb(db jsondoc.Object) ImportResult {
+    const result = NewImportResult()
+    result.SetFormat("Aegis")
+    if !db.HasMember("entries") || db.GetMember("entries").GetNodeType() != jsondoc.NodeType.Array return result
+    const groups = AegisGroups(db)
+    for node in db.GetArrayMember("entries").GetElements().Items() {
+        if node.GetNodeType() != jsondoc.NodeType.Object {
+            result.SetSkipped(result.Skipped() + 1)
+            continue
+        }
+        const e = node.GetObject()
+        const kind = KindFromId(Str(e, "type"))
+        if kind.IsNone() || !e.HasMember("info") || e.GetMember("info").GetNodeType() != jsondoc.NodeType.Object {
+            result.SetSkipped(result.Skipped() + 1)
+            continue
+        }
+        const info = e.GetObjectMember("info")
+        const a = NewAccount()
+        a.SetKind(values.Must(kind))
+        a.SetName(Str(e, "name"))
+        a.SetIssuer(Str(e, "issuer"))
+        a.SetSecret(Str(info, "secret"))
+        const found = AlgorithmFromId(Str(info, "algo"))
+        a.SetAlgorithm(values.Must(found) if !found.IsNone() else values.Must(.Some(Algorithm.Sha1)))
+        a.SetDigits(values.IntOfI64(Num(info, "digits", 6)))
+        a.SetPeriod(values.IntOfI64(Num(info, "period", 30)))
+        a.SetCounter(values.UlongOfI64(values.MaxLong(0, Num(info, "counter", 0))))
+        a.ApplyTags(EntryTags(e, groups))
+        if Finish(a) {
+            result.Accounts().Add(a.Clone())
+        } else {
+            result.SetSkipped(result.Skipped() + 1)
+        }
+    }
+    return result
+}
+
+fn ParseAndotp(text String) Result<ImportResult, values.Fault> {
+    const got = ParseJson(text) else fault { return .Err(fault) }
+    const root = got.Clone()
+    if root.GetNodeType() != jsondoc.NodeType.Array {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("This is not an andOTP backup.")))
+    }
+    const result = NewImportResult()
+    result.SetFormat("andOTP")
+    for node in root.GetArray().GetElements().Items() {
+        if node.GetNodeType() != jsondoc.NodeType.Object {
+            result.SetSkipped(result.Skipped() + 1)
+            continue
+        }
+        const e = node.GetObject()
+        const kind = KindFromId(Str(e, "type"))
+        if kind.IsNone() {
+            result.SetSkipped(result.Skipped() + 1)
+            continue
+        }
+        const a = NewAccount()
+        a.SetKind(values.Must(kind))
+        a.SetSecret(Str(e, "secret"))
+        a.SetIssuer(Str(e, "issuer"))
+        var label = Str(e, "label")
+        if a.Issuer() == "" && strings.Contains(label, " - ") {
+            const i = cells.IndexOf(label, " - ", 0)
+            a.SetIssuer(cells.Strip(cells.Substring(label, 0, i)))
+            label = cells.Substring(label, i + 3, -1)
+        } else {
+            if a.Issuer() == "" && strings.Contains(label, ":") {
+                const i = cells.IndexOfChar(label, 58, 0)
+                a.SetIssuer(cells.Strip(cells.Substring(label, 0, i)))
+                label = cells.Substring(label, i + 1, -1)
+            }
+        }
+        a.SetName(cells.Strip(label))
+        const found = AlgorithmFromId(Str(e, "algorithm"))
+        a.SetAlgorithm(values.Must(found) if !found.IsNone() else values.Must(.Some(Algorithm.Sha1)))
+        a.SetDigits(values.IntOfI64(Num(e, "digits", 6)))
+        a.SetPeriod(values.IntOfI64(Num(e, "period", 30)))
+        a.SetCounter(values.UlongOfI64(values.MaxLong(0, Num(e, "counter", 0))))
+        if Finish(a) {
+            result.Accounts().Add(a.Clone())
+        } else {
+            result.SetSkipped(result.Skipped() + 1)
+        }
+    }
+    return .Ok(result)
+}
+
+fn ParseUriList(text String) Result<ImportResult, values.Fault> {
+    const result = NewImportResult()
+    result.SetFormat("otpauth")
+    var any = false
+    for raw in cells.Split(text, "\n", 0).Items() {
+        const line = cells.Strip(raw)
+        if line == "" || strings.StartsWith(line, "#") continue
+        any = true
+        var failure Option<values.Fault> = .None
+        while true {
+            if IsMigration(line) {
+                const got = MigrationParse(line) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const batch = got.Clone()
+                result.Accounts().AddAll(batch.base.Accounts())
+                result.SetSkipped(result.Skipped() + batch.base.Skipped())
+            } else {
+                const got = AccountParseUri(line) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                result.Accounts().Add(got.Clone())
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Authenticator.AccountError") {
+                    const e = raised.Clone()
+                    result.SetSkipped(result.Skipped() + 1)
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+    }
+    if !any {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("The file has no accounts.")))
+    }
+    if result.Accounts().Size() == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Authenticator.AccountError.INVALID", Tr("No valid otpauth:// links in the file.")))
+    }
+    return .Ok(result)
+}
+
+fn TransferParse(text String) Result<ImportResult, values.Fault> {
+    var t = cells.Strip(text)
+    if strings.StartsWith(t, "﻿") {
+        t = cells.Substring(t, 3, -1)
+    }
+    if strings.StartsWith(t, "{") {
+        const got = ParseAegis(t) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    if strings.StartsWith(t, "[") {
+        const got = ParseAndotp(t) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    if IsMigration(t) && !strings.Contains(t, "\n") {
+        const got = MigrationParse(t) else fault { return .Err(fault) }
+        return .Ok(got.base.Clone())
+    }
+    const got = ParseUriList(t) else fault { return .Err(fault) }
+    return .Ok(got.Clone())
+}
+
+fn ExportUriList(accounts cells.List<Account>) String {
+    const sb = cells.NewWriter()
+    for a in accounts.Items() {
+        if a.Secret() == "" continue
+        sb.Append(a.ToUri())
+        sb.AppendChar(10)
+    }
+    return sb.Text()
+}
+
+fn AegisDb(accounts cells.List<Account>) jsondoc.Node {
+    const groupIds = cells.TextTable()
+    const groupNames = cells.Texts()
+    for a in accounts.Items() {
+        if a.Secret() == "" continue
+        for t in a.Tags().Items() {
+            if groupIds.Has(platform.CaseFold(t)) continue
+            groupIds.Set(platform.CaseFold(t), values.NewUuid())
+            groupNames.Add(strings.Copy(t))
+        }
+    }
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("version")
+    b.AddIntValue(3)
+    b.SetMemberName("entries")
+    b.BeginArray()
+    for a2 in accounts.Items() {
+        if a2.Secret() == "" continue
+        b.BeginObject()
+        b.SetMemberName("type")
+        b.AddStringValue(a2.Kind().ToId())
+        b.SetMemberName("uuid")
+        b.AddStringValue(a2.IdValue() if a2.IdValue() != "" else values.NewUuid())
+        b.SetMemberName("name")
+        b.AddStringValue(a2.Name())
+        b.SetMemberName("issuer")
+        b.AddStringValue(a2.Issuer())
+        b.SetMemberName("note")
+        b.AddStringValue("")
+        b.SetMemberName("favorite")
+        b.AddBooleanValue(false)
+        b.SetMemberName("icon")
+        b.AddNullValue()
+        b.SetMemberName("icon_mime")
+        b.AddNullValue()
+        b.SetMemberName("icon_hash")
+        b.AddNullValue()
+        b.SetMemberName("info")
+        b.BeginObject()
+        b.SetMemberName("secret")
+        b.AddStringValue(Clean(a2.Secret()))
+        b.SetMemberName("algo")
+        b.AddStringValue(a2.Algorithm().ToId())
+        b.SetMemberName("digits")
+        b.AddIntValue(i64.From(a2.CodeDigits()))
+        if a2.Kind() == Kind.Hotp {
+            b.SetMemberName("counter")
+            b.AddIntValue(values.LongOfU64(a2.Counter()))
+        } else {
+            b.SetMemberName("period")
+            b.AddIntValue(i64.From(a2.CodePeriod()))
+        }
+        b.EndObject()
+        b.SetMemberName("groups")
+        b.BeginArray()
+        for t in a2.Tags().Items() {
+            b.AddStringValue(cells.OrEmpty(groupIds.Get(platform.CaseFold(t))))
+        }
+        b.EndArray()
+        b.EndObject()
+    }
+    b.EndArray()
+    b.SetMemberName("groups")
+    b.BeginArray()
+    for name in groupNames.Items() {
+        b.BeginObject()
+        b.SetMemberName("uuid")
+        b.AddStringValue(cells.OrEmpty(groupIds.Get(platform.CaseFold(name))))
+        b.SetMemberName("name")
+        b.AddStringValue(name)
+        b.EndObject()
+    }
+    b.EndArray()
+    b.EndObject()
+    return b.GetRoot()
+}
+
+fn ToText(node jsondoc.Node, pretty bool) String {
+    const gen = jsondoc.NewGenerator()
+    gen.SetPretty(pretty)
+    gen.SetRoot(node)
+    return gen.ToData()
+}
+
+fn ExportAegisEncrypted(accounts cells.List<Account>, password String, n u64) Result<String, values.Fault> {
+    const got = Seal(ToText(AegisDb(accounts), false), password, n) else fault { return .Err(fault) }
+    return .Ok(strings.Copy(got))
+}
+
+fn ExportAegis(accounts cells.List<Account>) String {
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("version")
+    b.AddIntValue(1)
+    b.SetMemberName("header")
+    b.BeginObject()
+    b.SetMemberName("slots")
+    b.AddNullValue()
+    b.SetMemberName("params")
+    b.AddNullValue()
+    b.EndObject()
+    b.SetMemberName("db")
+    b.AddValue(AegisDb(accounts))
+    b.EndObject()
+    return ToText(b.GetRoot(), true)
+}
