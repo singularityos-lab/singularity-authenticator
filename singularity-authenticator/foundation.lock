@@ -10,8 +10,8 @@ package gvdb 0.1.0 sha256:3ead2e71848fea0c353acf650ba47bbcc084c1e0f31e223a825b34
 package keyfile 0.1.0 sha256:adebcc0ca465c69ffb0e6fcbbbf395b716f3866085805a340e6582ceefa28a26 registry foundation
 package linux 0.2.20 sha256:887a0da74bf6ea129168806b16dbd9c2d13f0626cb306fba11c3186c1b7be5ba registry foundation
 package reals 0.1.5 sha256:d3367b4b3f477dd2f021b2acf5dca46ae6a6b8dfa79ae07d300cbed926de5551 registry foundation
-package sinty 0.1.62 sha256:43f15c72fbc79698793b27f34f23e08510e5e49d74d83075d6e097c8830c7674 path ../../libsinty-own/repo/sinty
-package sinty.appcore 0.1.0 sha256:3601a0e60c4ec6ffe637dcece81d314a30f648b39a8baa3f6af1698a6a501b39 path ../../libsinty-own/repo/appcore
+package sinty 0.1.62 sha256:9ec0f8cbbe3892b491d429cbce5309d93d99534dca03617b671d39b646a79d26 path ../../libsinty-own/repo/sinty
+package sinty.appcore 0.1.0 sha256:96a7ddfc15e25ac8f63a4d247dfc13da46f6d97130b6db57a901cc77cc5e4b30 path ../../libsinty-own/repo/appcore
 package sinty.cells 0.1.0 sha256:66a8231deb4957e4b4be34a1b29a237bdbbf6d99f57ce15e739facc16809ce43 path ../../libsinty-own/repo/cells
 package sinty.collections 0.1.2 sha256:88bdbf198127a2d81d8f094c2f9847a64dd219dced83d58aefc0b7ada103f95e registry foundation
 package sinty.fibercore 0.1.0 sha256:7e3ed2fdf7a131859a7d5b604280cf0bd80b06adb67ef5bfdfa8d3f13a183cfc path ../../libsinty-own/repo/fibercore

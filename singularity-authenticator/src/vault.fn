@@ -56,6 +56,25 @@ fn VaultDerive(password String, salt values.Octets, n u64, r i32, p i32) Result<
     .Ok(key)
 }
 
+fn sealBoth(
+    slotKey values.Octets,
+    slotNonce values.Octets,
+    master values.Octets,
+    slotTag values.Octets,
+    dbNonce values.Octets,
+    content values.Octets,
+    dbTag values.Octets
+) Result<sealedVault, values.Fault> {
+    const key = VaultEncrypt(slotKey, slotNonce, master, slotTag) else fault { return .Err(fault) }
+    const db = VaultEncrypt(master, dbNonce, content, dbTag) else fault { return .Err(fault) }
+    .Ok(sealedVault { key = key db = db })
+}
+
+struct sealedVault {
+    key values.Octets
+    db values.Octets
+}
+
 fn VaultEncrypt(key values.Octets, nonce values.Octets, plain values.Octets, tag values.Octets) Result<values.Octets, values.Fault> {
     const cipher = values.NewOctets(plain.Size())
     if !SealGcm(key, nonce, plain, cipher, tag) return .Err(vaultFault("FAILED", Tr("Encryption failed.")))
@@ -86,16 +105,16 @@ fn VaultSeal(dbJson String, password String, n u64) Result<String, values.Fault>
     const master = RandomOctets(Key())
     const slotNonce = RandomOctets(Nonce())
     const slotTag = values.NewOctets(Tag())
-    const wrapping = VaultEncrypt(slotKey, slotNonce, master, slotTag)
     const dbNonce = RandomOctets(Nonce())
     const dbTag = values.NewOctets(Tag())
     const content = values.OctetsOfText(dbJson)
-    const sealing = VaultEncrypt(master, dbNonce, content, dbTag)
+    const sealing = sealBoth(slotKey, slotNonce, master, slotTag, dbNonce, content, dbTag)
     Wipe(content)
     Wipe(master)
     Wipe(slotKey)
-    const wrapped = wrapping else fault { return .Err(fault) }
-    const db = sealing else fault { return .Err(fault) }
+    const both = sealing else fault { return .Err(fault) }
+    const wrapped = both.key.Clone()
+    const db = both.db.Clone()
     const b = jsondoc.NewBuilder()
     b.BeginObject()
     b.SetMemberName("version")

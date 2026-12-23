@@ -319,7 +319,7 @@ struct AuthenticatorWindow implements cells.Handle<AuthenticatorWindow> {
 
     fn buildWelcome(self) void {
         const page = sinty.NewWelcomePage("", Tr("Authenticator"), Tr("Two-factor codes, stored in the system keyring."))
-        page.SetAppIconName(appId())
+        page.SetIconName(appId())
         const adding = self.Clone()
         page.AddAction("avatar-default", Tr("Add Account"), Tr("Enter a secret key or paste a setup link"),
             fn() void capture($adding) { adding.editAccount(NoAccount(), NoAccount()) })
@@ -332,7 +332,7 @@ struct AuthenticatorWindow implements cells.Handle<AuthenticatorWindow> {
             page.AddAction("image-x-generic", Tr("Scan a QR Code"), Tr("Read a QR code from a screenshot or picture"),
                 fn() void capture($scanning) { scanning.importQr() })
         }
-        discard self.stack.AddNamed(page.AsWidget(), "welcome")
+        discard self.stack.AddNamed(page.Root, "welcome")
     }
 
     fn rowOf(self, base sit.ListBoxRow) AccountRow {
@@ -1137,7 +1137,7 @@ struct AuthenticatorWindow implements cells.Handle<AuthenticatorWindow> {
             return
         }
         const scanned = ReadScanned(found)
-        const result = scanned.Result
+        const result = scanned.Result.Clone()
         if result.Accounts().Size() == 0 {
             self.showMessage(Tr("Not a Setup Code"), cells.Or(scanned.Problem, Tr("The QR code does not contain an otpauth:// link.")))
             return
@@ -1788,7 +1788,7 @@ struct editForm {
     }
 
     fn read(self) void {
-        const account = self.account
+        const account = self.account.Clone()
         account.SetIssuer(cells.Strip(self.issuer.Text()))
         account.SetName(cells.Strip(self.name.Text()))
         account.SetSecret(Base32Clean(self.secret.Text()))
@@ -1945,7 +1945,7 @@ fn readBackup(file String) Result<String, values.Fault> {
 
 fn writePrivate(file String, content String) Result<void, String> {
     match gio.FileSetContentsFull(file, bytes.FromText(content), gio.FileSetContentsFlagsConsistent(), 384) {
-        Ok(_): .Ok
+        Ok: .Ok
         Err(problem): .Err(strings.Copy(problem.Message))
     }
 }
@@ -1998,7 +1998,7 @@ fn readMigration(code String, result ImportResult) Result<bool, values.Fault> {
 
 fn readSetup(code String, result ImportResult) Result<bool, values.Fault> {
     const account = AccountParseUri(code) else fault { return .Err(fault) }
-    result.Accounts().Add(account)
+    result.Accounts().Add($account)
     .Ok(true)
 }
 

@@ -165,7 +165,7 @@ struct IconCache implements cells.Handle<IconCache> {
     }
 
     fn enter(self, domain String) bool {
-        self.cell.Edit(fn(&data iconCacheData) bool capture(domain) {
+        cells.Change<iconCacheData, bool>(self.cell, fn(&data iconCacheData) bool capture(domain) {
             if data.pending.Has(domain) return false
             data.pending.Set(domain, true)
             true
@@ -210,7 +210,7 @@ fn IconTexture(data values.Octets) Option<sit.Texture> {
     const canvas = sit.NewCanvas(small)
     canvas.Scale(128.0 / f64.From(width), 128.0 / f64.From(height))
     canvas.SetSourceSurface(full, 0.0, 0.0)
-    canvas.SetFilter(.Good)
+    canvas.GetSource().SetFilter(.Good)
     canvas.Paint()
     small.Flush()
     .Some(small.Texture())

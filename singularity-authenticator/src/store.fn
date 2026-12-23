@@ -202,7 +202,7 @@ struct AccountStore implements cells.Handle<AccountStore> {
         for node in root.GetArray().GetElements().Items() {
             if node.GetNodeType() != jsondoc.NodeType.Object continue
             const a = AccountFromMetaJson(node.GetObject())
-            if !a.IsNull() { self.Items().Add(a) }
+            if !a.IsNull() { self.Items().Add($a) }
         }
     }
 
@@ -211,7 +211,7 @@ struct AccountStore implements cells.Handle<AccountStore> {
         for a in self.Items().Items() {
             arr.AddElement(a.ToMetaJson())
         }
-        const root = jsondoc.NewNode(jsondoc.NodeType.Array)
+        var root = jsondoc.NewNode(jsondoc.NodeType.Array)
         root.SetArray(arr)
         const gen = jsondoc.NewGenerator()
         gen.SetPretty(true)
