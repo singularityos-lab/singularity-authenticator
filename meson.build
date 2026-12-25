@@ -136,6 +136,7 @@ elif foundation_binary == ''
     check: true).stdout().strip()
   build_env = environment()
   build_env.prepend('CPATH', headers.replace('-I', '').replace(' ', ':'))
+  run_command('foundation', 'package', 'prepare', meson.current_source_dir() / 'singularity-authenticator', check: true)
   custom_target('singularity-authenticator',
     output: 'singularity-authenticator',
     command: [foundationc, 'build', meson.current_source_dir() / 'singularity-authenticator',
