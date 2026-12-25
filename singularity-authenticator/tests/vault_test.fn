@@ -3,7 +3,6 @@ package main
 import sinty.cells
 import sinty.jsondoc
 import sinty.values
-import std.testing
 import std.text
 
 fn hex(source String) values.Octets {
@@ -24,19 +23,19 @@ fn account(issuer String, name String, secret String, tags cells.List<String>) A
 
 test "hexadecimal both ways" {
     same(VaultToHex(values.OctetsOfInts([0, 171, 255])), "00abff")
-    testing.Assert(VaultFromHex("00ABff").Equal(values.OctetsOfInts([0, 171, 255])))
-    testing.Assert(VaultFromHex("abc").IsNull())
-    testing.Assert(VaultFromHex("zz").IsNull())
+    expect(VaultFromHex("00ABff").Equal(values.OctetsOfInts([0, 171, 255])))
+    expect(VaultFromHex("abc").IsNull())
+    expect(VaultFromHex("zz").IsNull())
 }
 
 test "scrypt of RFC 7914" {
     const key = values.NewOctets(64)
-    testing.Assert(Scrypt(values.OctetsOfText("password"), values.OctetsOfText("NaCl"), 1024, 8, 16, key))
+    expect(Scrypt(values.OctetsOfText("password"), values.OctetsOfText("NaCl"), 1024, 8, 16, key))
     same(VaultToHex(key), "fdbabe1c9d3472007856e7190d01e9fe7c6ad7cbc8237830e77376634b3731622eaf30d92e22a3886ff109279d9830dac727afb94a83ee6d8360cbdfa2cc0640")
-    testing.Assert(Scrypt(values.OctetsOfText("pleaseletmein"), values.OctetsOfText("SodiumChloride"), 16384, 8, 1, key))
+    expect(Scrypt(values.OctetsOfText("pleaseletmein"), values.OctetsOfText("SodiumChloride"), 16384, 8, 1, key))
     same(VaultToHex(key), "7023bdcb3afd7348461c06cd81fd38ebfda8fbba904f8e3ea9b543f6545da1f2d5432955613f0fcf62d49705242a9af9e61e85dc0d651e40dfcf017b45575887")
-    testing.Assert(!Scrypt(values.OctetsOfText("x"), values.OctetsOfText("y"), 1000, 8, 1, key))
-    testing.Assert(!Scrypt(values.OctetsOfText("x"), values.OctetsOfText("y"), 1024, 16, 1, key))
+    expect(!Scrypt(values.OctetsOfText("x"), values.OctetsOfText("y"), 1000, 8, 1, key))
+    expect(!Scrypt(values.OctetsOfText("x"), values.OctetsOfText("y"), 1024, 16, 1, key))
 }
 
 test "AES-GCM of NIST" {
@@ -47,39 +46,39 @@ test "AES-GCM of NIST" {
     const cipher = accepted<values.Octets>(VaultEncrypt(key, nonce, plain, tag))
     same(VaultToHex(cipher), "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662898015ad")
     same(VaultToHex(tag), "b094dac5d93471bdec1a502270e3cc6c")
-    testing.Assert(VaultDecrypt(key, nonce, cipher, tag).Equal(plain))
+    expect(VaultDecrypt(key, nonce, cipher, tag).Equal(plain))
     const before = cipher.At(5)
     cipher.Set(5, before ^ 1)
-    testing.Assert(VaultDecrypt(key, nonce, cipher, tag).IsNull())
+    expect(VaultDecrypt(key, nonce, cipher, tag).IsNull())
     const rejected = values.OctetsOfText("0123456789012345678901234567890123456789012345678901234567890123")
-    testing.Assert(!OpenGcm(key, nonce, cipher, tag, rejected))
-    testing.Assert(rejected.Equal(values.NewOctets(64)))
+    expect(!OpenGcm(key, nonce, cipher, tag, rejected))
+    expect(rejected.Equal(values.NewOctets(64)))
     cipher.Set(5, before)
     tag.Set(0, tag.At(0) ^ 1)
-    testing.Assert(VaultDecrypt(key, nonce, cipher, tag).IsNull())
+    expect(VaultDecrypt(key, nonce, cipher, tag).IsNull())
 }
 
 test "wiping leaves only zeros" {
     const secret = values.OctetsOfText("correct horse")
     const other = secret.Clone()
     Wipe(secret)
-    testing.Assert(other.Equal(values.NewOctets(13)))
+    expect(other.Equal(values.NewOctets(13)))
     Wipe(values.NoOctets())
 }
 
 test "an encrypted backup of Aegis" {
     const result = accepted<ImportResult>(ParseAegisEncrypted(fixture("aegis_vault.json"), "correct horse"))
     same(result.Format(), "Aegis")
-    testing.Equal(result.Accounts().Size(), 3)
-    testing.Equal(result.Skipped(), 1)
+    expect(result.Accounts().Size() == 3)
+    expect(result.Skipped() == 1)
     const first = result.Accounts().At(0)
-    testing.Assert(first.Issuer() == "GitHub" && first.Name() == "alice@example.com" && first.Secret() == "JBSWY3DPEHPK3PXP")
+    expect(first.Issuer() == "GitHub" && first.Name() == "alice@example.com" && first.Secret() == "JBSWY3DPEHPK3PXP")
     same(first.TagsText(), "Work, Personal")
     const bank = result.Accounts().At(1)
-    testing.Assert(bank.Kind() == Kind.Hotp && bank.Counter() == 7 && bank.Algorithm() == Algorithm.Sha256 && bank.Digits() == 8)
+    expect(bank.Kind() == Kind.Hotp && bank.Counter() == 7 && bank.Algorithm() == Algorithm.Sha256 && bank.Digits() == 8)
     same(bank.TagsText(), "Personal")
     const steam = result.Accounts().At(2)
-    testing.Assert(steam.Kind() == Kind.Steam)
+    expect(steam.Kind() == Kind.Steam)
     same(steam.TagsText(), "Games")
 }
 
@@ -118,25 +117,25 @@ test "a backup made here opens here" {
     hotp.SetKind(Kind.Hotp)
     hotp.SetCounter(17)
     hotp.SetDigits(7)
-    list.Add(hotp)
+    list.Add($hotp)
     const sealed = accepted<String>(ExportAegisEncrypted(list, "hunter2 hunter2", 1024))
-    testing.Assert(!text.Contains(sealed, "JBSWY3DPEHPK3PXP"))
-    testing.Assert(!text.Contains(sealed, "GitHub"))
+    expect(!text.Contains(sealed, "JBSWY3DPEHPK3PXP"))
+    expect(!text.Contains(sealed, "GitHub"))
     refused<ImportResult>(TransferParse(sealed), "AccountError.ENCRYPTED")
     const result = accepted<ImportResult>(ParseAegisEncrypted(sealed, "hunter2 hunter2"))
-    testing.Equal(result.Accounts().Size(), 3)
-    testing.Equal(result.Skipped(), 0)
+    expect(result.Accounts().Size() == 3)
+    expect(result.Skipped() == 0)
     for at in range(0, 3, 1) {
-        testing.Assert(result.Accounts().At(at).SameAs(list.At(at)))
+        expect(result.Accounts().At(at).SameAs(list.At(at)))
         same(cells.OrEmpty(result.Accounts().At(at).Code(1700000000)), cells.OrEmpty(list.At(at).Code(1700000000)))
     }
     same(result.Accounts().At(0).TagsText(), "Work, Code")
     same(result.Accounts().At(1).TagsText(), "Work")
     const mail = result.Accounts().At(2)
-    testing.Assert(mail.Counter() == 17 && mail.Digits() == 7 && mail.Tags().Size() == 0)
+    expect(mail.Counter() == 17 && mail.Digits() == 7 && mail.Tags().Size() == 0)
     refused<ImportResult>(ParseAegisEncrypted(sealed, "hunter2"), "VaultError.WRONG_PASSWORD")
-    testing.Assert(accepted<String>(ExportAegisEncrypted(list, "hunter2 hunter2", 1024)) != sealed)
+    expect(accepted<String>(ExportAegisEncrypted(list, "hunter2 hunter2", 1024)) != sealed)
     const plain = accepted<ImportResult>(TransferParse(ExportAegis(list)))
-    testing.Equal(plain.Accounts().Size(), 3)
-    testing.Equal(plain.Accounts().At(0).Tags().Size(), 2)
+    expect(plain.Accounts().Size() == 3)
+    expect(plain.Accounts().At(0).Tags().Size() == 2)
 }

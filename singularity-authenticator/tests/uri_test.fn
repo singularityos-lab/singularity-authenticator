@@ -1,52 +1,51 @@
 package main
 
 import sinty.cells
-import std.testing
 
 test "the example of Google" {
     const a = parsedUri("otpauth://totp/Example:alice@google.com?secret=JBSWY3DPEHPK3PXP&issuer=Example")
-    testing.Assert(a.Kind() == Kind.Totp && a.Issuer() == "Example" && a.Name() == "alice@google.com")
-    testing.Assert(a.Secret() == "JBSWY3DPEHPK3PXP" && a.Digits() == 6 && a.Period() == 30 && a.Algorithm() == Algorithm.Sha1)
+    expect(a.Kind() == Kind.Totp && a.Issuer() == "Example" && a.Name() == "alice@google.com")
+    expect(a.Secret() == "JBSWY3DPEHPK3PXP" && a.Digits() == 6 && a.Period() == 30 && a.Algorithm() == Algorithm.Sha1)
 }
 
 test "a link with everything" {
     const a = parsedUri("otpauth://totp/ACME%20Co:john.doe@email.com?secret=HXDMVJECJJWSRB3HWIZR4IFUGFTMXBOZ&issuer=ACME%20Co&algorithm=SHA512&digits=8&period=60")
-    testing.Assert(a.Issuer() == "ACME Co" && a.Name() == "john.doe@email.com")
-    testing.Assert(a.Algorithm() == Algorithm.Sha512 && a.Digits() == 8 && a.Period() == 60)
+    expect(a.Issuer() == "ACME Co" && a.Name() == "john.doe@email.com")
+    expect(a.Algorithm() == Algorithm.Sha512 && a.Digits() == 8 && a.Period() == 60)
 }
 
 test "the forms of a label" {
     const a = parsedUri("otpauth://totp/alice?secret=JBSWY3DPEHPK3PXP")
-    testing.Assert(a.Issuer() == "" && a.Name() == "alice")
+    expect(a.Issuer() == "" && a.Name() == "alice")
     const b = parsedUri("otpauth://totp/Big%20Corp%3A%20bob?secret=JBSWY3DPEHPK3PXP")
-    testing.Assert(b.Issuer() == "Big Corp" && b.Name() == "bob")
+    expect(b.Issuer() == "Big Corp" && b.Name() == "bob")
     const c = parsedUri("otpauth://totp/Label:carol?secret=JBSWY3DPEHPK3PXP&issuer=Real+Issuer")
-    testing.Assert(c.Issuer() == "Real Issuer" && c.Name() == "carol")
+    expect(c.Issuer() == "Real Issuer" && c.Name() == "carol")
     const d = parsedUri("otpauth://totp/?secret=JBSWY3DPEHPK3PXP&issuer=OnlyIssuer")
-    testing.Assert(d.Issuer() == "OnlyIssuer" && d.Name() == "")
+    expect(d.Issuer() == "OnlyIssuer" && d.Name() == "")
     const e = parsedUri("otpauth://totp/Svc:dave%40mail.com?issuer=Svc&secret=jbsw%20y3dp%20ehpk%203pxp#frag")
-    testing.Assert(e.Name() == "dave@mail.com" && e.Secret() == "JBSWY3DPEHPK3PXP")
+    expect(e.Name() == "dave@mail.com" && e.Secret() == "JBSWY3DPEHPK3PXP")
     const f = parsedUri("OTPAUTH://TOTP/X:y?SECRET=JBSWY3DPEHPK3PXP&Algorithm=sha256")
-    testing.Assert(f.Algorithm() == Algorithm.Sha256 && f.Issuer() == "X")
+    expect(f.Algorithm() == Algorithm.Sha256 && f.Issuer() == "X")
     const g = parsedUri("otpauth://totp/Weird:na%3Ame?secret=JBSWY3DPEHPK3PXP====")
-    testing.Assert(g.Issuer() == "Weird" && g.Name() == "na:me" && g.Secret() == "JBSWY3DPEHPK3PXP")
+    expect(g.Issuer() == "Weird" && g.Name() == "na:me" && g.Secret() == "JBSWY3DPEHPK3PXP")
 }
 
 test "links with a counter" {
     const a = parsedUri("otpauth://hotp/Bank:me?secret=JBSWY3DPEHPK3PXP&counter=42&digits=7")
-    testing.Assert(a.Kind() == Kind.Hotp && a.Counter() == 42 && a.Digits() == 7)
+    expect(a.Kind() == Kind.Hotp && a.Counter() == 42 && a.Digits() == 7)
     const b = parsedUri("otpauth://hotp/Bank:me?secret=JBSWY3DPEHPK3PXP")
-    testing.Assert(b.Kind() == Kind.Hotp && b.Counter() == 0)
+    expect(b.Kind() == Kind.Hotp && b.Counter() == 0)
     const c = parsedUri("otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP&counter=18446744073709551615")
-    testing.Assert(c.Counter() == 18446744073709551615)
+    expect(c.Counter() == 18446744073709551615)
 }
 
 test "links of Steam" {
     const a = parsedUri("otpauth://steam/Steam:gamer?secret=JBSWY3DPEHPK3PXP&issuer=Steam")
-    testing.Assert(a.Kind() == Kind.Steam && a.Digits() == 5 && a.Issuer() == "Steam" && a.Name() == "gamer")
+    expect(a.Kind() == Kind.Steam && a.Digits() == 5 && a.Issuer() == "Steam" && a.Name() == "gamer")
     const b = parsedUri("otpauth://totp/Steam:gamer?secret=JBSWY3DPEHPK3PXP&encoder=steam&digits=5")
-    testing.Assert(b.Kind() == Kind.Steam && b.CodeDigits() == 5)
-    testing.Assert(parsedUri("otpauth://steam/gamer?secret=JBSWY3DPEHPK3PXP").Issuer() == "Steam")
+    expect(b.Kind() == Kind.Steam && b.CodeDigits() == 5)
+    expect(parsedUri("otpauth://steam/gamer?secret=JBSWY3DPEHPK3PXP").Issuer() == "Steam")
 }
 
 test "links that are refused" {
@@ -84,8 +83,8 @@ test "accounts written as links" {
     a.SetPeriod(45)
     same(a.ToUri(), "otpauth://totp/ACME%20Co:john%3Adoe%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=ACME%20Co&algorithm=SHA256&digits=8&period=45")
     const b = parsedUri(a.ToUri())
-    testing.Assert(b.Issuer() == a.Issuer() && b.Name() == a.Name() && b.Secret() == "JBSWY3DPEHPK3PXP")
-    testing.Assert(b.Algorithm() == a.Algorithm() && b.Digits() == 8 && b.Period() == 45)
+    expect(b.Issuer() == a.Issuer() && b.Name() == a.Name() && b.Secret() == "JBSWY3DPEHPK3PXP")
+    expect(b.Algorithm() == a.Algorithm() && b.Digits() == 8 && b.Period() == 45)
 
     const h = NewAccount()
     h.SetKind(Kind.Hotp)
@@ -94,7 +93,7 @@ test "accounts written as links" {
     h.SetCounter(7)
     same(h.ToUri(), "otpauth://hotp/solo?secret=JBSWY3DPEHPK3PXP&algorithm=SHA1&digits=6&counter=7")
     const h2 = parsedUri(h.ToUri())
-    testing.Assert(h2.Kind() == Kind.Hotp && h2.Counter() == 7 && h2.Issuer() == "")
+    expect(h2.Kind() == Kind.Hotp && h2.Counter() == 7 && h2.Issuer() == "")
 
     const s = NewAccount()
     s.SetKind(Kind.Steam)
@@ -103,7 +102,7 @@ test "accounts written as links" {
     s.SetSecret("JBSWY3DPEHPK3PXP")
     same(s.ToUri(), "otpauth://steam/Steam:gamer?secret=JBSWY3DPEHPK3PXP&issuer=Steam")
     const s2 = parsedUri(s.ToUri())
-    testing.Assert(s2.Kind() == Kind.Steam)
+    expect(s2.Kind() == Kind.Steam)
     same(cells.OrEmpty(s2.Code(59)), cells.OrEmpty(s.Code(59)))
 
     const u = NewAccount()
@@ -111,22 +110,22 @@ test "accounts written as links" {
     u.SetName("zoë")
     u.SetSecret("JBSWY3DPEHPK3PXP")
     const u2 = parsedUri(u.ToUri())
-    testing.Assert(u2.Issuer() == "Café & Co" && u2.Name() == "zoë")
+    expect(u2.Issuer() == "Café & Co" && u2.Name() == "zoë")
 }
 
 test "accounts that cannot work are told apart" {
     const a = NewAccount()
     a.SetSecret("JBSWY3DPEHPK3PXP")
-    testing.Assert(a.Validate().IsNone())
+    expect(a.Validate().IsNone())
     a.SetDigits(5)
-    testing.Assert(a.Validate().IsSome())
+    expect(a.Validate().IsSome())
     a.SetKind(Kind.Steam)
-    testing.Assert(a.Validate().IsNone())
+    expect(a.Validate().IsNone())
     a.SetKind(Kind.Totp)
     a.SetDigits(6)
     a.SetPeriod(0)
-    testing.Assert(a.Validate().IsSome())
+    expect(a.Validate().IsSome())
     a.SetPeriod(30)
     a.SetSecret("not base32!")
-    testing.Assert(a.Validate().IsSome())
+    expect(a.Validate().IsSome())
 }

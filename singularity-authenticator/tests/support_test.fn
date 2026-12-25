@@ -1,7 +1,6 @@
 package main
 
 import sinty.values
-import std.testing
 
 fn seed1() values.Octets { values.OctetsOfText("12345678901234567890") }
 
@@ -35,5 +34,5 @@ fn refused<T>(result Result<T, values.Fault>, kind String) void {
 fn parsedUri(uri String) Account { accepted<Account>(AccountParseUri(uri)) }
 
 test "the fixtures are there" {
-    testing.Assert(fixture("broken.json") != "")
+    expect(fixture("broken.json") != "")
 }

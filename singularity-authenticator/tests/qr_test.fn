@@ -4,24 +4,23 @@ import sinty.cells
 import sinty.qr as codes
 import sinty.values
 import sit
-import std.testing
 
 fn decoded(path String) cells.List<String> { accepted<cells.List<String>>(QrDecodeFile(path)) }
 
 test "a code with a link" {
     const found = decoded("tests/fixtures/qr_totp.png")
-    testing.Equal(found.Size(), 1)
+    expect(found.Size() == 1)
     same(found.At(0), "otpauth://totp/Example:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example")
 }
 
 test "a small code on a transparent ground" {
     const found = decoded("tests/fixtures/qr_alpha.png")
-    testing.Equal(found.Size(), 1)
+    expect(found.Size() == 1)
     same(found.At(0), "otpauth://hotp/Bank:carol?secret=GEZDGNBVGY3TQOJQ&counter=5")
 }
 
 test "a picture without a code" {
-    testing.Equal(decoded("tests/fixtures/no_qr.png").Size(), 0)
+    expect(decoded("tests/fixtures/no_qr.png").Size() == 0)
 }
 
 test "a file that is no picture" {
@@ -33,7 +32,7 @@ test "a file that is no picture" {
 
 fn readBack(code codes.Code, module i32) cells.List<String> {
     const path = values.JoinPath([values.TemporaryDirectory(), "auth-qr-" + values.NewUuid() + ".png"])
-    testing.Assert(codes.ToSurface(code, module).WritePng(path))
+    expect(codes.ToSurface(code, module).WritePng(path))
     const found = decoded(path)
     discard values.RemoveFile(path)
     found
@@ -49,10 +48,10 @@ test "a code made here reads back" {
     a.SetPeriod(45)
     const code = codes.EncodeText(a.ToUri(), .Medium, -1) else problem { panic(codes.DescribeError(problem)) }
     const found = readBack(code, QrModuleFor(code, 320))
-    testing.Equal(found.Size(), 1)
+    expect(found.Size() == 1)
     same(found.At(0), a.ToUri())
     const back = parsedUri(found.At(0))
-    testing.Assert(back.SameAs(a))
+    expect(back.SameAs(a))
     same(cells.OrEmpty(back.Code(1700000000)), cells.OrEmpty(a.Code(1700000000)))
 }
 
@@ -72,11 +71,11 @@ test "a screenshot of an export" {
     codes.Draw(code, cr, 440.0, 200.0, 5.0)
     shot.Flush()
     const path = values.JoinPath([values.TemporaryDirectory(), "auth-shot-" + values.NewUuid() + ".png"])
-    testing.Assert(shot.WritePng(path))
+    expect(shot.WritePng(path))
     const found = decoded(path)
     discard values.RemoveFile(path)
-    testing.Equal(found.Size(), 1)
+    expect(found.Size() == 1)
     same(found.At(0), uri)
     const result = accepted<MigrationResult>(MigrationParse(found.At(0)))
-    testing.Assert(result.base.Accounts().Size() == 3 && result.base.Skipped() == 1)
+    expect(result.base.Accounts().Size() == 3 && result.base.Skipped() == 1)
 }

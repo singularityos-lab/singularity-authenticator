@@ -3,7 +3,6 @@ package main
 import sinty.cells
 import sinty.platform
 import sinty.values
-import std.testing
 
 fn joined(first values.Octets, second values.Octets) values.Octets {
     const all = first.Copy()
@@ -38,9 +37,9 @@ fn reader(data values.Octets) ProtoReader { NewProtoReader(data, 0, -1) }
 
 test "numbers of a message" {
     const both = reader(values.OctetsOfInts([150, 1, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1]))
-    testing.Assert(accepted<u64>(both.Varint()) == 150)
-    testing.Assert(accepted<u64>(both.Varint()) == 18446744073709551615)
-    testing.Assert(both.AtEnd())
+    expect(accepted<u64>(both.Varint()) == 150)
+    expect(accepted<u64>(both.Varint()) == 18446744073709551615)
+    expect(both.AtEnd())
     refused<u64>(reader(values.OctetsOfInts([128, 128])).Varint(), "ProtoError.TRUNCATED")
     refused<u64>(reader(values.OctetsOfInts([255, 255, 255, 255, 255, 255, 255, 255, 255, 2])).Varint(), "ProtoError.MALFORMED")
     refused<u64>(reader(values.OctetsOfInts([255, 255, 255, 255, 255, 255, 255, 255, 255, 129, 1])).Varint(), "ProtoError.MALFORMED")
@@ -52,15 +51,15 @@ test "fields of a message" {
     const r = reader(data)
     var field u32 = 0
     var wire = WireType.Varint
-    testing.Assert(accepted<bool>(r.Next(&field, &wire)) && field == 2 && wire == WireType.Bytes)
+    expect(accepted<bool>(r.Next(&field, &wire)) && field == 2 && wire == WireType.Bytes)
     same(accepted<String>(r.Text()), "hi")
-    testing.Assert(accepted<bool>(r.Next(&field, &wire)) && field == 3 && wire == WireType.Varint)
-    testing.Assert(accepted<u64>(r.Varint()) == 7)
-    testing.Assert(accepted<bool>(r.Next(&field, &wire)) && field == 1 && wire == WireType.Fixed32)
+    expect(accepted<bool>(r.Next(&field, &wire)) && field == 3 && wire == WireType.Varint)
+    expect(accepted<u64>(r.Varint()) == 7)
+    expect(accepted<bool>(r.Next(&field, &wire)) && field == 1 && wire == WireType.Fixed32)
     discard accepted<bool>(r.Skip(wire))
-    testing.Assert(accepted<bool>(r.Next(&field, &wire)) && field == 1 && wire == WireType.Fixed64)
+    expect(accepted<bool>(r.Next(&field, &wire)) && field == 1 && wire == WireType.Fixed64)
     discard accepted<bool>(r.Skip(wire))
-    testing.Assert(!accepted<bool>(r.Next(&field, &wire)))
+    expect(!accepted<bool>(r.Next(&field, &wire)))
 }
 
 fn readAll(r ProtoReader) Result<bool, values.Fault> {
@@ -88,30 +87,30 @@ test "broken messages are refused" {
 
 test "an export of Google Authenticator" {
     const uri = cells.Strip(fixture("migration.txt"))
-    testing.Assert(IsMigration(uri))
+    expect(IsMigration(uri))
     const result = accepted<MigrationResult>(MigrationParse(uri))
     same(result.base.Format(), "Google Authenticator")
-    testing.Equal(result.base.Accounts().Size(), 3)
-    testing.Equal(result.base.Skipped(), 1)
-    testing.Equal(result.BatchSize(), 2)
-    testing.Equal(result.BatchIndex(), 1)
+    expect(result.base.Accounts().Size() == 3)
+    expect(result.base.Skipped() == 1)
+    expect(result.BatchSize() == 2)
+    expect(result.BatchIndex() == 1)
     const first = result.base.Accounts().At(0)
-    testing.Assert(first.Issuer() == "GitHub" && first.Name() == "alice@example.com")
-    testing.Assert(first.Kind() == Kind.Totp && first.Algorithm() == Algorithm.Sha1 && first.Digits() == 6 && first.Period() == 30)
+    expect(first.Issuer() == "GitHub" && first.Name() == "alice@example.com")
+    expect(first.Kind() == Kind.Totp && first.Algorithm() == Algorithm.Sha1 && first.Digits() == 6 && first.Period() == 30)
     same(first.Secret(), "JBSWY3DPEHPK3PXP")
     const bank = result.base.Accounts().At(1)
-    testing.Assert(bank.Issuer() == "Bänk" && bank.Name() == "bob")
-    testing.Assert(bank.Kind() == Kind.Hotp && bank.Algorithm() == Algorithm.Sha256 && bank.Digits() == 8 && bank.Counter() == 42)
+    expect(bank.Issuer() == "Bänk" && bank.Name() == "bob")
+    expect(bank.Kind() == Kind.Hotp && bank.Algorithm() == Algorithm.Sha256 && bank.Digits() == 8 && bank.Counter() == 42)
     const carol = result.base.Accounts().At(2)
-    testing.Assert(carol.Issuer() == "Work" && carol.Name() == "carol" && carol.Kind() == Kind.Totp && carol.Algorithm() == Algorithm.Sha512)
+    expect(carol.Issuer() == "Work" && carol.Name() == "carol" && carol.Kind() == Kind.Totp && carol.Algorithm() == Algorithm.Sha512)
     same(cells.OrEmpty(carol.Code(59)), OtpTotp(Base32Decode(carol.Secret()), 59, 30, 6, Algorithm.Sha512))
 }
 
 test "an export among other links" {
     const alone = accepted<ImportResult>(TransferParse(fixture("migration.txt")))
-    testing.Assert(alone.Accounts().Size() == 3 && alone.Skipped() == 1)
+    expect(alone.Accounts().Size() == 3 && alone.Skipped() == 1)
     const list = accepted<ImportResult>(TransferParse("otpauth://totp/A:b?secret=JBSWY3DPEHPK3PXP\n" + fixture("migration.txt")))
-    testing.Assert(list.Accounts().Size() == 4 && list.Skipped() == 1)
+    expect(list.Accounts().Size() == 4 && list.Skipped() == 1)
     refused<Account>(AccountParseUri(fixture("migration.txt")), "AccountError.UNSUPPORTED")
 }
 
@@ -125,10 +124,10 @@ test "the ways an export is written" {
     forms.Add("otpauth-migration://offline?foo=1&data=" + encoded + "#x")
     for form in forms.Items() {
         const result = accepted<MigrationResult>(MigrationParse(form))
-        testing.Equal(result.base.Accounts().Size(), 1)
+        expect(result.base.Accounts().Size() == 1)
         const only = result.base.Accounts().At(0)
-        testing.Assert(only.Issuer() == "Mail" && only.Name() == "dave" && only.Secret() == "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")
-        testing.Equal(result.BatchSize(), 1)
+        expect(only.Issuer() == "Mail" && only.Name() == "dave" && only.Secret() == "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")
+        expect(result.BatchSize() == 1)
     }
 }
 
@@ -147,9 +146,9 @@ test "exports that are refused" {
 
 test "accounts that cannot be used are counted" {
     const wrongAlgorithm = accepted<MigrationResult>(MigrationDecode(bytesField(1, joined(bytesField(1, values.OctetsOfText("abc")), numberField(4, 4)))))
-    testing.Assert(wrongAlgorithm.base.Accounts().Size() == 0 && wrongAlgorithm.base.Skipped() == 1)
+    expect(wrongAlgorithm.base.Accounts().Size() == 0 && wrongAlgorithm.base.Skipped() == 1)
     const noSecret = accepted<MigrationResult>(MigrationDecode(bytesField(1, bytesField(2, values.OctetsOfText("x")))))
-    testing.Assert(noSecret.base.Accounts().Size() == 0 && noSecret.base.Skipped() == 1)
+    expect(noSecret.base.Accounts().Size() == 0 && noSecret.base.Skipped() == 1)
     const wrongDigits = accepted<MigrationResult>(MigrationDecode(bytesField(1, joined(bytesField(1, values.OctetsOfText("abc")), numberField(5, 9)))))
-    testing.Equal(wrongDigits.base.Skipped(), 1)
+    expect(wrongDigits.base.Skipped() == 1)
 }
