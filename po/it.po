@@ -1,0 +1,656 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: singularity-authenticator\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid "%d account backed up"
+msgid_plural "%d accounts backed up"
+msgstr[0] "Backup di %d account eseguito"
+msgstr[1] "Backup di %d account eseguito"
+
+#, c-format
+msgid "%d account from %s will be added."
+msgid_plural "Adds %d accounts from %s."
+msgstr[0] "Verrà aggiunto %d account da %s."
+msgstr[1] "Aggiunge %d account da %s."
+
+#, c-format
+msgid "%d account imported"
+msgid_plural "%d accounts imported"
+msgstr[0] "%d account importato"
+msgstr[1] "%d account importati"
+
+#, c-format
+msgid "%d accounts were added before an error: %s"
+msgstr "%d account aggiunti prima di un errore: %s"
+
+#, c-format
+msgid "%d entry could not be read."
+msgid_plural "%d entries could not be read."
+msgstr[0] "Impossibile leggere %d voce."
+msgstr[1] "Impossibile leggere %d voci."
+
+#, c-format
+msgid "%d is already here and is skipped."
+msgid_plural "%d are already here and are skipped."
+msgstr[0] "%d è già qui e viene saltato."
+msgstr[1] "%d sono già qui e vengono saltati."
+
+#, c-format
+msgid "%s has no accounts that can be used."
+msgstr "%s non ha account utilizzabili."
+
+#, c-format
+msgid "%s is already in your accounts"
+msgstr "%s è già tra i tuoi account"
+
+msgid "Account"
+msgstr "Account"
+
+msgid "Account added"
+msgstr "Account aggiunto"
+
+msgid "Account saved"
+msgstr "Account salvato"
+
+msgid "Accounts exported"
+msgstr "Account esportati"
+
+msgid "Add"
+msgstr "Aggiungi"
+
+msgid "Add Account"
+msgstr "Aggiungi account"
+
+msgid "Add a new account"
+msgstr "Aggiungi un nuovo account"
+
+msgid "Add to Dock Menu"
+msgstr "Aggiungi al menu nella dock"
+
+msgid "Added to the dock menu"
+msgstr "Aggiunto al menu nella dock"
+
+msgid "Advanced"
+msgstr "Avanzate"
+
+msgid "Aegis Backup"
+msgstr "Backup di Aegis"
+
+msgid "Aegis backups, also encrypted ones, andOTP, Google Authenticator or a list of links"
+msgstr "Backup di Aegis, anche cifrati, andOTP, Google Authenticator o un elenco di link"
+
+msgid "Algorithm"
+msgstr "Algoritmo"
+
+msgid "All"
+msgstr "Tutti"
+
+msgid "All Accounts"
+msgstr "Tutti gli account"
+
+#, c-format
+msgid "All the accounts in %s are already here."
+msgstr "Tutti gli account in %s sono già qui."
+
+msgid "All your accounts in one file locked with a password you choose. Authenticator and Aegis can restore it."
+msgstr "Tutti i tuoi account in un file protetto da una password scelta da te. Lo ripristinano Autenticatore e Aegis."
+
+msgid "Anyone who sees this code can copy the account and generate its codes."
+msgstr "Chi vede questo codice può copiare l'account e generarne i codici."
+
+msgid "Authenticator"
+msgstr "Autenticatore"
+
+msgid "Authenticator Is Locked"
+msgstr "Autenticatore è bloccato"
+
+msgid "Authenticator lock password"
+msgstr "Password di blocco di Autenticatore"
+
+#, c-format
+msgid "Authenticator: %s"
+msgstr "Autenticatore: %s"
+
+#, c-format
+msgid "Authenticator: %s (%s)"
+msgstr "Autenticatore: %s (%s)"
+
+msgid "Back Up with a Password"
+msgstr "Backup con password"
+
+msgid "Back Up with a Password…"
+msgstr "Backup con password…"
+
+msgid "Backup Password"
+msgstr "Password del backup"
+
+msgid "Backups and Link Lists"
+msgstr "Backup ed elenchi di link"
+
+msgid "Can't Make the QR Code"
+msgstr "Impossibile creare il codice QR"
+
+msgid "Can't Open the Backup"
+msgstr "Impossibile aprire il backup"
+
+msgid "Can't Read the Image"
+msgstr "Impossibile leggere l'immagine"
+
+msgid "Can't Save the Account"
+msgstr "Impossibile salvare l'account"
+
+msgid "Can't Save the Backup"
+msgstr "Impossibile salvare il backup"
+
+msgid "Can't Set the Password"
+msgstr "Impossibile impostare la password"
+
+msgid "Change Password…"
+msgstr "Cambia password…"
+
+msgid "Clear Search"
+msgstr "Cancella ricerca"
+
+msgid "Close Window"
+msgstr "Chiudi finestra"
+
+msgid "Code copied"
+msgstr "Codice copiato"
+
+#, c-format
+msgid "Code for %s"
+msgstr "Codice per %s"
+
+msgid "Codes must have 6, 7 or 8 digits."
+msgstr "I codici devono avere 6, 7 o 8 cifre."
+
+#, c-format
+msgid "Codes with %d digits are not supported."
+msgstr "I codici di %d cifre non sono supportati."
+
+msgid "Confirm Password"
+msgstr "Conferma password"
+
+msgid "Copy Code"
+msgstr "Copia codice"
+
+msgid "Copy Setup Link"
+msgstr "Copia link di configurazione"
+
+msgid "Could Not Export"
+msgstr "Esportazione non riuscita"
+
+msgid "Could Not Import"
+msgstr "Importazione non riuscita"
+
+msgid "Couldn't process the password."
+msgstr "Impossibile elaborare la password."
+
+msgid "Couldn't recognize the image file format."
+msgstr "Formato dell'immagine non riconosciuto."
+
+msgid "Counter"
+msgstr "Contatore"
+
+msgid "Counter-Based (HOTP)"
+msgstr "A contatore (HOTP)"
+
+msgid "Counter-based code"
+msgstr "Codice a contatore"
+
+msgid "Delete"
+msgstr "Elimina"
+
+#, c-format
+msgid "Delete %s?"
+msgstr "Eliminare %s?"
+
+msgid "Deletes the secret key from the keyring. Keep another device or recovery codes for this account."
+msgstr "Elimina la chiave segreta dal portachiavi. Tieni un altro dispositivo o i codici di recupero per questo account."
+
+msgid "Digits"
+msgstr "Cifre"
+
+msgid "Done"
+msgstr "Fatto"
+
+msgid "Edit"
+msgstr "Modifica"
+
+msgid "Edit Account"
+msgstr "Modifica account"
+
+msgid "Encrypted Backup"
+msgstr "Backup cifrato"
+
+msgid "Encrypting the backup…"
+msgstr "Cifratura del backup…"
+
+msgid "Encryption failed."
+msgstr "Cifratura non riuscita."
+
+msgid "Enter a secret key or paste a setup link"
+msgstr "Inserisci una chiave segreta o incolla un link di configurazione"
+
+#, c-format
+msgid "Enter the password of %s."
+msgstr "Inserisci la password di %s."
+
+msgid "Enter the provider or the account name."
+msgstr "Inserisci il servizio o il nome dell'account."
+
+msgid "Enter the secret key shown by the provider when you turned on two-factor sign-in."
+msgstr "Inserisci la chiave segreta mostrata dal servizio quando hai attivato l'accesso a due fattori."
+
+msgid "Export Accounts"
+msgstr "Esporta account"
+
+msgid "Export…"
+msgstr "Esporta…"
+
+msgid "File"
+msgstr "File"
+
+msgid "Find"
+msgstr "Trova"
+
+msgid "Google Authenticator"
+msgstr "Google Authenticator"
+
+msgid "Google Authenticator export. Import it to add every account."
+msgstr "Esportazione di Google Authenticator. Importala per aggiungere tutti gli account."
+
+msgid "Images"
+msgstr "Immagini"
+
+msgid "Import"
+msgstr "Importa"
+
+#, c-format
+msgid "Import %d Account?"
+msgid_plural "Import %d Accounts?"
+msgstr[0] "Importare %d account?"
+msgstr[1] "Importare %d account?"
+
+msgid "Import Accounts"
+msgstr "Importa account"
+
+msgid "Import Stopped"
+msgstr "Importazione interrotta"
+
+msgid "Import…"
+msgstr "Importa…"
+
+msgid "Invalid counter."
+msgstr "Contatore non valido."
+
+msgid "Invalid number of digits."
+msgstr "Numero di cifre non valido."
+
+msgid "Invalid period."
+msgstr "Periodo non valido."
+
+msgid "Invalid secret key in the link."
+msgstr "Chiave segreta non valida nel link."
+
+msgid "Invalid secret key. Use the letters A to Z and the digits 2 to 7."
+msgstr "Chiave segreta non valida. Usa le lettere dalla A alla Z e le cifre da 2 a 7."
+
+msgid "Link read"
+msgstr "Link letto"
+
+msgid "List of Links"
+msgstr "Elenco di link"
+
+msgid "Lock"
+msgstr "Blocca"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "New Password"
+msgstr "Nuova password"
+
+msgid "Next Code"
+msgstr "Codice successivo"
+
+msgid "Next Tag"
+msgstr "Etichetta successiva"
+
+#, c-format
+msgid "Next code in %d second"
+msgid_plural "Next code in %d seconds"
+msgstr[0] "Prossimo codice tra %d secondo"
+msgstr[1] "Prossimo codice tra %d secondi"
+
+msgid "No Accounts Found"
+msgstr "Nessun account trovato"
+
+msgid "No QR Code Found"
+msgstr "Nessun codice QR trovato"
+
+msgid "No accounts in the Google Authenticator export."
+msgstr "Nessun account nell'esportazione di Google Authenticator."
+
+msgid "No valid otpauth:// links in the file."
+msgstr "Nessun link otpauth:// valido nel file."
+
+msgid "Not a Setup Code"
+msgstr "Non è un codice di configurazione"
+
+msgid "Nothing to Import"
+msgstr "Nulla da importare"
+
+msgid "Number of codes already used"
+msgstr "Numero di codici già usati"
+
+msgid "Open"
+msgstr "Apri"
+
+msgid "Open Authenticator to unlock your codes"
+msgstr "Apri Autenticatore per sbloccare i tuoi codici"
+
+msgid "Opening the backup…"
+msgstr "Apertura del backup…"
+
+msgid "Opening the keyring…"
+msgstr "Apertura del portachiavi…"
+
+msgid "Password"
+msgstr "Password"
+
+msgid "Password changed"
+msgstr "Password cambiata"
+
+msgid "Password set"
+msgstr "Password impostata"
+
+msgid "Paste an otpauth:// link to fill in everything"
+msgstr "Incolla un link otpauth:// per compilare tutto"
+
+msgid "Period"
+msgstr "Periodo"
+
+#, c-format
+msgid "Press Enter to copy the code for %s"
+msgstr "Premi Invio per copiare il codice di %s"
+
+msgid "Previous Tag"
+msgstr "Etichetta precedente"
+
+msgid "Provider"
+msgstr "Fornitore"
+
+#, c-format
+msgid "QR code for %s"
+msgstr "Codice QR per %s"
+
+msgid "Quit"
+msgstr "Esci"
+
+msgid "Read a QR code from a screenshot or picture"
+msgstr "Leggi un codice QR da una schermata o da un'immagine"
+
+msgid "Reading QR codes requires the ZBar library."
+msgstr "Per leggere i codici QR serve la libreria ZBar."
+
+msgid "Ready"
+msgstr "Pronto"
+
+msgid "Reload Provider Icons"
+msgstr "Ricarica le icone dei servizi"
+
+msgid "Remove"
+msgstr "Rimuovi"
+
+msgid "Remove Tag"
+msgstr "Rimuovi etichetta"
+
+msgid "Remove from Dock Menu"
+msgstr "Rimuovi dal menu nella dock"
+
+#, c-format
+msgid "Remove the Tag %s?"
+msgstr "Rimuovere l'etichetta %s?"
+
+msgid "Removed from the dock menu"
+msgstr "Rimosso dal menu nella dock"
+
+msgid "Removes the tag from every account. Accounts stay."
+msgstr "Toglie l'etichetta da tutti gli account. Gli account restano."
+
+msgid "Rename"
+msgstr "Rinomina"
+
+msgid "Rename Tag"
+msgstr "Rinomina etichetta"
+
+msgid "Rename Tag…"
+msgstr "Rinomina etichetta…"
+
+msgid "Required at every start of Authenticator. It cannot be recovered; accounts stay in the keyring."
+msgstr "Richiesta a ogni avvio di Autenticatore. Non si può recuperare; gli account restano nel portachiavi."
+
+msgid "Required to restore the backup. It cannot be recovered."
+msgstr "Serve per ripristinare il backup. Non si può recuperare."
+
+msgid "Save"
+msgstr "Salva"
+
+msgid "Save Backup…"
+msgstr "Salva backup…"
+
+msgid "Save Encrypted Backup"
+msgstr "Salva backup cifrato"
+
+msgid "Scan QR Code from an Image…"
+msgstr "Leggi codice QR da un'immagine…"
+
+msgid "Scan a QR Code"
+msgstr "Leggi un codice QR"
+
+msgid "Scan with Your Phone"
+msgstr "Inquadra con il telefono"
+
+msgid "Search Accounts"
+msgstr "Cerca account"
+
+msgid "Search by provider, account name or tag."
+msgstr "Cerca per servizio, nome dell'account o etichetta."
+
+msgid "Seconds each code is valid"
+msgstr "Secondi di validità di ogni codice"
+
+msgid "Secret Key"
+msgstr "Chiave segreta"
+
+#, c-format
+msgid "Secret keys live in the system keyring. Start the keyring service and try again.\n\n%s"
+msgstr "Le chiavi segrete stanno nel portachiavi di sistema. Avvia il servizio del portachiavi e riprova.\n\n%s"
+
+msgid "Secret missing from the keyring"
+msgstr "Manca il segreto nel portachiavi"
+
+msgid "Separate tags with commas, for example Work, Personal"
+msgstr "Separa le etichette con virgole, per esempio Lavoro, Personale"
+
+msgid "Set Password"
+msgstr "Imposta password"
+
+msgid "Set a Password"
+msgstr "Imposta una password"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Setup Link"
+msgstr "Link di configurazione"
+
+msgid "Setup link copied. It contains the secret key."
+msgstr "Link di configurazione copiato. Contiene la chiave segreta."
+
+msgid "Show QR Code"
+msgstr "Mostra codice QR"
+
+msgid "Steam Guard"
+msgstr "Steam Guard"
+
+msgid "Tags"
+msgstr "Etichette"
+
+msgid "The Google Authenticator export is damaged."
+msgstr "L'esportazione di Google Authenticator è danneggiata."
+
+msgid "The Keyring Is Locked"
+msgstr "Il portachiavi è bloccato"
+
+msgid "The Keyring Is Not Available"
+msgstr "Il portachiavi non è disponibile"
+
+msgid "The QR code does not contain an otpauth:// link."
+msgstr "Il codice QR non contiene un link otpauth://."
+
+msgid "The account details are too long for a QR code."
+msgstr "I dati dell'account sono troppo lunghi per un codice QR."
+
+#, c-format
+msgid "The algorithm “%s” is not supported."
+msgstr "L'algoritmo “%s” non è supportato."
+
+msgid "The backup has invalid key settings."
+msgstr "Il backup ha impostazioni della chiave non valide."
+
+msgid "The backup is damaged."
+msgstr "Il backup è danneggiato."
+
+#, c-format
+msgid "The code type “%s” is not supported."
+msgstr "Il tipo di codice “%s” non è supportato."
+
+#, c-format
+msgid "The current code is %s"
+msgstr "Il codice attuale è %s"
+
+msgid "The dock menu holds up to three accounts"
+msgstr "Il menu nella dock contiene fino a tre account"
+
+msgid "The file has no accounts."
+msgstr "Il file non contiene account."
+
+msgid "The file is empty."
+msgstr "Il file è vuoto."
+
+msgid "The file is not a text file."
+msgstr "Il file non è un file di testo."
+
+msgid "The file is not valid JSON."
+msgstr "Il file non è JSON valido."
+
+msgid "The file is too large."
+msgstr "Il file è troppo grande."
+
+msgid "The file stores every secret key unencrypted. Anyone who reads it can generate your codes."
+msgstr "Il file contiene tutte le chiavi segrete non cifrate. Chi lo legge può generare i tuoi codici."
+
+msgid "The keyring is locked."
+msgstr "Il portachiavi è bloccato."
+
+msgid "The link has no secret key."
+msgstr "Il link non ha una chiave segreta."
+
+msgid "The passwords do not match"
+msgstr "Le password non coincidono"
+
+msgid "The period must be between 1 second and 1 hour."
+msgstr "Il periodo deve essere tra 1 secondo e 1 ora."
+
+msgid "The system keyring is not running."
+msgstr "Il portachiavi di sistema non è in esecuzione."
+
+msgid "There are no accounts to back up"
+msgstr "Non ci sono account di cui fare il backup"
+
+msgid "There are no accounts to export"
+msgstr "Non ci sono account da esportare"
+
+msgid "This Aegis backup is encrypted with a password."
+msgstr "Questo backup di Aegis è cifrato con una password."
+
+msgid "This account has no secret key"
+msgstr "Questo account non ha una chiave segreta"
+
+msgid "This backup is not encrypted."
+msgstr "Questo backup non è cifrato."
+
+msgid "This backup opens only with a fingerprint on its phone. Export it again from Aegis with a password."
+msgstr "Questo backup si apre solo con l'impronta sul suo telefono. Esportalo di nuovo da Aegis con una password."
+
+#, c-format
+msgid "This is code %d of %d from Google Authenticator. Scan the other codes too to add every account."
+msgstr "Questo è il codice %d di %d di Google Authenticator. Leggi anche gli altri per aggiungere tutti gli account."
+
+msgid "This is not a Google Authenticator export."
+msgstr "Questa non è un'esportazione di Google Authenticator."
+
+msgid "This is not an Aegis backup."
+msgstr "Questo non è un backup di Aegis."
+
+msgid "This is not an andOTP backup."
+msgstr "Questo non è un backup di andOTP."
+
+msgid "This is not an otpauth:// link."
+msgstr "Questo non è un link otpauth://."
+
+msgid "Time-Based (TOTP)"
+msgstr "A tempo (TOTP)"
+
+msgid "Try Again"
+msgstr "Riprova"
+
+msgid "Two-factor codes, stored in the system keyring."
+msgstr "Codici a due fattori, salvati nel portachiavi di sistema."
+
+msgid "Type"
+msgstr "Tipo"
+
+msgid "Type, algorithm, digits and period"
+msgstr "Tipo, algoritmo, cifre e periodo"
+
+msgid "Unlock"
+msgstr "Sblocca"
+
+msgid "Unlock the keyring to show your codes."
+msgstr "Sblocca il portachiavi per vedere i tuoi codici."
+
+msgid "Unlock with the Keyring"
+msgstr "Sblocca con il portachiavi"
+
+msgid "Unnamed Account"
+msgstr "Account senza nome"
+
+msgid "Unsupported key settings in this backup."
+msgstr "Impostazioni della chiave non supportate in questo backup."
+
+msgid "Use a sharp picture where the whole QR code is visible."
+msgstr "Usa un'immagine nitida in cui si veda tutto il codice QR."
+
+msgid "Use at least 6 characters"
+msgstr "Usa almeno 6 caratteri"
+
+msgid "Use at least 8 characters"
+msgstr "Usa almeno 8 caratteri"
+
+msgid "View"
+msgstr "Visualizza"
+
+msgid "Wrong password"
+msgstr "Password errata"
+
+msgid "Wrong password."
+msgstr "Password errata."

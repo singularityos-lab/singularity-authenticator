@@ -1,6 +1,10 @@
 [Desktop Entry]
 Name=Authenticator
+Name[es]=Autenticador
+Name[it]=Autenticatore
 Comment=Two-factor sign-in codes for your accounts
+Comment[es]=Códigos de inicio de sesión en dos pasos para tus cuentas
+Comment[it]=Codici di accesso a due fattori per i tuoi account
 Exec=singularity-authenticator %u
 Icon=dev.sinty.authenticator
 Terminal=false
@@ -8,10 +12,14 @@ Type=Application
 Categories=Utility;Security;
 X-Sinty-FormFactors=desktop;tablet;phone
 Keywords=2fa;otp;totp;hotp;two-factor;mfa;code;token;steam;authenticator;
+Keywords[es]=2fa;otp;totp;hotp;dos factores;mfa;código;token;steam;autenticador;
+Keywords[it]=2fa;otp;totp;hotp;due fattori;mfa;codice;token;steam;autenticatore;
 StartupWMClass=dev.sinty.authenticator
 Actions=add-account;
 MimeType=x-scheme-handler/otpauth;
 
 [Desktop Action add-account]
 Name=Add Account
+Name[es]=Añadir cuenta
+Name[it]=Aggiungi account
 Exec=singularity-authenticator --add-account
